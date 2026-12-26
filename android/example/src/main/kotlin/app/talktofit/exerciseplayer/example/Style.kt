@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,3 +50,22 @@ fun Pill(text: String, active: Boolean, modifier: Modifier = Modifier, color: Co
         Text(text, color = if (active) Panel else Ink, fontSize = 15.sp, maxLines = 1)
     }
 }
+
+/** A white card with round corners. */
+fun Modifier.panelBox() = clip(Rounded).background(Panel).border(1.dp, Line, Rounded)
+
+/** Blue for stretches and rest. */
+val Calm = Color(0xff2f6fed)
+
+/** The Heroic wordmark from bsj.heroic.ie, with "fitness" below on the right. It is white, so it sits on the navy of the logo. */
+@Composable
+fun HeroicLogo(height: androidx.compose.ui.unit.Dp, modifier: Modifier = Modifier) {
+    Box(modifier.clip(Rounded).background(HeroicNavy).padding(horizontal = height * 0.45f, vertical = height * 0.3f)) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(R.drawable.heroic_wordmark), "Heroic Fitness",
+            Modifier.height(height).aspectRatio(669f / 209f),
+        )
+    }
+}
+
+val HeroicNavy = Color(0xff0d2137)

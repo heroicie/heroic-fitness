@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,7 +41,7 @@ import app.talktofit.exerciseplayer.ExerciseSex
 import app.talktofit.exerciseplayer.ExerciseTheme
 
 @Composable
-fun ExerciseScreen(exercise: Exercise, library: ExerciseLibrary, onPrevious: () -> Unit, onNext: () -> Unit) {
+fun ExerciseScreen(exercise: Exercise, all: List<Exercise>, library: ExerciseLibrary, favourite: Boolean, onFavourite: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
     var sex by remember { mutableStateOf(ExerciseSex.MALE) }
     var playing by remember { mutableStateOf(true) }
     var speed by remember { mutableFloatStateOf(1f) }
@@ -65,12 +66,18 @@ fun ExerciseScreen(exercise: Exercise, library: ExerciseLibrary, onPrevious: () 
                 exercise.name, Modifier.weight(1f), Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 27.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
+            Star(favourite, onFavourite)
             Row(Modifier.panel()) {
                 for (body in ExerciseSex.entries) {
                     Pill(if (body == ExerciseSex.MALE) "Male" else "Female", sex == body) { sex = body }
                 }
             }
         }
+        var editing by remember(exercise) { mutableStateOf(false) }
+        ClassLine(exercise, editing) { editing = !editing }
+        if (editing) Reclassify(exercise, all)
+        ListRow(exercise)
+        Spacer(Modifier.height(8.dp))
         Pills {
             exercise.muscles.forEachIndexed { i, item ->
                 Pill(item.name, muscle == i + 1, color = Accent) { muscle = if (muscle == i + 1) 0 else i + 1 }

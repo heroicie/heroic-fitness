@@ -8,7 +8,7 @@ android {
     compileSdk = 36
     defaultConfig {
         applicationId = "app.talktofit.exerciseplayer.example"
-        minSdk = 31
+        minSdk = 28
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
@@ -16,7 +16,8 @@ android {
     buildFeatures { compose = true }
     // All exercises, about 300 MB. Your app only needs the ones it shows.
     sourceSets["main"].assets.srcDir("../../data")
-    androidResources { noCompress += "bin" }
+    // Clips are read whole with assets.open, so they can be compressed: the APK is about 40% smaller.
+    // androidResources { noCompress += "bin" }
 }
 
 dependencies {

@@ -175,7 +175,7 @@ class ExercisePlayerView @JvmOverloads constructor(context: Context, attributes:
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         super.surfaceChanged(holder, format, width, height)
         // The clips have 30 frames per second. A screen with 120 would only use up the battery.
-        holder.surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        if (android.os.Build.VERSION.SDK_INT >= 30) holder.surface.setFrameRate(60f, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
     }
 
     private fun change(what: Stage.() -> Unit) {
