@@ -106,6 +106,23 @@ export class Skin {
   /** Position and turn of every moving machine part, seven numbers each. */
   readonly places: Float32Array
   readonly propJoints: number[]
+  /** The top of the head in the rest pose, and how wide the head is just below it. For a hat. */
+  readonly headTop = new Vector3()
+  readonly headWidth: number
+  private readonly headJoint: number
+  /** The highest vertex of the head, to check the hat against. */
+  readonly topVertex: number
+  /** The outline of the head at the forehead, in the rest pose: its middle, and half its width and depth. */
+  readonly brim = new Vector3()
+  readonly brimHalf = { x: 0.08, z: 0.1 }
+  /**
+   * The shape of the head above [shapeLow], in the rest pose: for [SHAPE_ROWS] heights up to the top
+   * and [SHAPE_COLS] directions round the brim's middle, how far out the skin reaches. A hat that
+   * stays outside these never cuts into the head.
+   */
+  readonly shape = new Float32Array(SHAPE_ROWS * SHAPE_COLS)
+  readonly shapeLow: number
+  readonly shapeHigh: number
 
   private readonly depth: Float32Array
   private readonly timings = new Map<string, Float32Array>()
@@ -184,6 +201,80 @@ export class Skin {
         if (this.spans[i] > 1 && w > 0 && /^(upper|fore)/.test(joint.name)) this.arm[i] = 1
       }
       va.toArray(this.rest, 3 * i)
+    }
+
+    // The head: skin that only the head joint moves. Its highest point, and its width a little lower.
+    this.headJoint = names.indexOf('head')
+    const top: number[] = []
+    for (let i = 0, c = 0; i < this.spans.length; c += this.spans[i], i++) {
+      let w = 0
+      for (let j = 0; j < this.spans[i]; j++) if (this.bones[c + j] === this.headJoint) w += this.bind[4 * (c + j) + 3]
+      if (w > 0.98) top.push(i)
+    }
+    let high = -Infinity
+    for (const i of top) high = Math.max(high, this.rest[3 * i + 1])
+    let x0 = Infinity, x1 = -Infinity, sx = 0, sz = 0, count = 0
+    for (const i of top) {
+      if (this.rest[3 * i + 1] < high - 0.07) continue
+      x0 = Math.min(x0, this.rest[3 * i])
+      x1 = Math.max(x1, this.rest[3 * i])
+      sx += this.rest[3 * i]
+      sz += this.rest[3 * i + 2]
+      count++
+    }
+    this.headTop.set(count ? sx / count : 0, high, count ? sz / count : 0)
+    this.headWidth = count ? x1 - x0 : 0.15
+    let best = -1
+    for (const i of top) if (best < 0 || this.rest[3 * i + 1] > this.rest[3 * best + 1]) best = i
+    this.topVertex = best
+    // A ring round the head where a hat sits: 6.5 cm below the top on a head 17 cm wide.
+    const level = high - 0.065 * (this.headWidth / 0.168)
+    let ax = Infinity, bx = -Infinity, az = Infinity, bz = -Infinity
+    for (let i = 0, c = 0; i < this.spans.length; c += this.spans[i], i++) {
+      if (Math.abs(this.rest[3 * i + 1] - level) > 0.008) continue
+      let w = 0
+      for (let j = 0; j < this.spans[i]; j++) if (this.bones[c + j] === this.headJoint) w += this.bind[4 * (c + j) + 3]
+      if (w < 0.9) continue
+      ax = Math.min(ax, this.rest[3 * i]); bx = Math.max(bx, this.rest[3 * i])
+      az = Math.min(az, this.rest[3 * i + 2]); bz = Math.max(bz, this.rest[3 * i + 2])
+    }
+    if (ax < bx && az < bz) {
+      this.brim.set((ax + bx) / 2, level, (az + bz) / 2)
+      this.brimHalf.x = (bx - ax) / 2
+      this.brimHalf.z = (bz - az) / 2
+    } else this.brim.set(this.headTop.x, level, this.headTop.z)
+    this.shapeLow = level - 0.06 * (this.headWidth / 0.168)
+    this.shapeHigh = high
+    for (let i = 0, c = 0; i < this.spans.length; c += this.spans[i], i++) {
+      const y = this.rest[3 * i + 1]
+      if (y < this.shapeLow) continue
+      let w = 0
+      for (let j = 0; j < this.spans[i]; j++) if (this.bones[c + j] === this.headJoint) w += this.bind[4 * (c + j) + 3]
+      if (w < 0.5) continue
+      const dx = this.rest[3 * i] - this.brim.x
+      const dz = this.rest[3 * i + 2] - this.brim.z
+      const row = Math.min(SHAPE_ROWS - 1, Math.floor(((y - this.shapeLow) / (high - this.shapeLow)) * SHAPE_ROWS))
+      const angle = (Math.atan2(dz, dx) + 2 * Math.PI) % (2 * Math.PI)
+      const col = Math.floor((angle / (2 * Math.PI)) * SHAPE_COLS) % SHAPE_COLS
+      const k = row * SHAPE_COLS + col
+      this.shape[k] = Math.max(this.shape[k], Math.hypot(dx, dz))
+    }
+    // Directions without a vertex take their neighbours, then each takes the most of itself and its
+    // neighbours, and each height at least what is above it, so the outline is round and has no dents.
+    for (let row = 0; row < SHAPE_ROWS; row++) {
+      const at = this.shape.subarray(row * SHAPE_COLS, (row + 1) * SHAPE_COLS)
+      for (let pass = 0; pass < SHAPE_COLS && at.includes(0) && at.some((v) => v > 0); pass++) {
+        const copy = at.slice()
+        for (let col = 0; col < SHAPE_COLS; col++) if (!copy[col]) at[col] = Math.max(copy[(col + 1) % SHAPE_COLS], copy[(col + SHAPE_COLS - 1) % SHAPE_COLS])
+      }
+      const copy = at.slice()
+      for (let col = 0; col < SHAPE_COLS; col++) at[col] = Math.max(copy[col], copy[(col + 1) % SHAPE_COLS], copy[(col + SHAPE_COLS - 1) % SHAPE_COLS])
+    }
+    for (let row = SHAPE_ROWS - 2; row >= 0; row--) {
+      for (let col = 0; col < SHAPE_COLS; col++) {
+        const k = row * SHAPE_COLS + col
+        this.shape[k] = Math.max(this.shape[k], this.shape[k + SHAPE_COLS])
+      }
     }
 
     const source = rig.array('indices', Uint16Array)
@@ -279,6 +370,32 @@ export class Skin {
     rotation(this.now, k, turn)
   }
 
+  /** How far out the head reaches at height [y] above the brim's middle, in the direction [angle] (0 is +x, π/2 is +z). */
+  headReach(y: number, angle: number) {
+    const f = ((y + this.brim.y - this.shapeLow) / (this.shapeHigh - this.shapeLow)) * SHAPE_ROWS - 0.5
+    if (f > SHAPE_ROWS - 0.5) return 0
+    const a = (((angle / (2 * Math.PI)) * SHAPE_COLS) % SHAPE_COLS + SHAPE_COLS) % SHAPE_COLS - 0.5
+    const r0 = Math.max(0, Math.min(SHAPE_ROWS - 1, Math.floor(f)))
+    const r1 = Math.min(SHAPE_ROWS - 1, r0 + 1)
+    const tr = Math.max(0, Math.min(1, f - r0))
+    const c0 = (Math.floor(a) + SHAPE_COLS) % SHAPE_COLS
+    const c1 = (c0 + 1) % SHAPE_COLS
+    const tc = a - Math.floor(a)
+    const s = this.shape
+    const row = (r: number) => s[r * SHAPE_COLS + c0] * (1 - tc) + s[r * SHAPE_COLS + c1] * tc
+    return row(r0) * (1 - tr) + row(r1) * tr
+  }
+
+  /** How the head moved from the rest pose: a point p of the rest pose is now at turn · p + move. */
+  head(move: Vector3, turn: Quaternion) {
+    if (this.headJoint < 0) return false
+    const k = 12 * this.headJoint
+    const joint = this.joints[this.headJoint]
+    rotation(this.now, k, turn).multiply(qb.copy(joint.rest).conjugate())
+    move.set(this.now[k + 3], this.now[k + 7], this.now[k + 11]).sub(vb.copy(joint.origin).applyQuaternion(turn))
+    return true
+  }
+
   private depthAt(mode: string, frame: number, weights: Weights) {
     const value = (this.timings.get(mode) ?? this.depth)[frame]
     // Lift the bar clear of the head before it changes sides.
@@ -371,3 +488,6 @@ export class Skin {
 }
 
 const scratch = new Float64Array(12)
+
+export const SHAPE_ROWS = 24
+export const SHAPE_COLS = 48

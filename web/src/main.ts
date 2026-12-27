@@ -1,4 +1,4 @@
-import { ExercisePlayer, type Mistake, type Sex } from './player'
+import { ExercisePlayer, HATS, type HatKind, type Mistake, type Sex } from './player'
 
 interface Exercise {
   id: string
@@ -8,6 +8,12 @@ interface Exercise {
   /** In the order of the clip. The hardest working muscle has a share of 1. */
   muscles: { name: string; share: number }[]
   mistakes: (Mistake & { label: string })[]
+}
+
+/** A hat by name. The older '1' meant the Santa hat, and an empty ?hat too. */
+function hatFrom(name: string | null): HatKind | null {
+  if (name === '1' || name === '') return name === '1' ? 'santa' : null
+  return HATS.find((h) => h === name) ?? null
 }
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -24,8 +30,12 @@ let muscle = 0
 let mistake: Mistake | null = null
 let wrong = false
 
+// ?turn=0 looks from the front, ?turn=90 from the body's left: for checking from one side.
+const turn = new URLSearchParams(location.search).get('turn')
+
 const player = new ExercisePlayer($<HTMLCanvasElement>('stage'), {
   data: import.meta.env.BASE_URL,
+  hat: hatFrom(new URLSearchParams(location.search).get('hat') ?? localStorage.getItem('hat')),
   onFrame(frame) {
     time.value = String(frame)
     time.style.setProperty('--at', `${(100 * frame) / Math.max(1, player.frames - 1)}%`)
@@ -33,6 +43,8 @@ const player = new ExercisePlayer($<HTMLCanvasElement>('stage'), {
   },
   onMuscle: (hit) => pickMuscle(hit === muscle ? 0 : hit),
 })
+
+if (turn !== null) player.face(Number(turn) || 0)
 
 function say(text: string) {
   message.textContent = text
@@ -73,6 +85,9 @@ function press() {
     b.setAttribute('aria-pressed', String(b.dataset.sex === sex))
   }
   $('play').textContent = player.playing ? 'Pause' : 'Play'
+  $('hat').setAttribute('aria-pressed', String(player.hat !== null))
+  $('hat').textContent = player.hat === 'bsj' ? 'BSJ' : '🎅'
+  $('hat').title = player.hat === 'santa' ? 'Santa hat' : player.hat === 'bsj' ? 'BSJ hat' : 'No hat'
 }
 
 async function open() {
@@ -152,6 +167,13 @@ function toggle() {
 $('previous').onclick = () => step(-1)
 $('next').onclick = () => step(1)
 $('play').onclick = toggle
+// No hat, then each hat in turn.
+$('hat').onclick = () => {
+  const order: (HatKind | null)[] = [null, ...HATS]
+  player.hat = order[(order.indexOf(player.hat) + 1) % order.length]
+  localStorage.setItem('hat', player.hat ?? '')
+  press()
+}
 time.oninput = () => {
   player.pause()
   player.seek(Number(time.value))

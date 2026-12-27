@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talktofit.exerciseplayer.Exercise
+import app.talktofit.exerciseplayer.ExerciseHat
+import app.talktofit.exerciseplayer.ExerciseSex
 
 /**
  * Turns one of your own extras, such as Bike, into main equipment: every exercise that needed it
@@ -92,6 +94,16 @@ fun MyKitScreen(all: List<Exercise>, prefs: SharedPreferences, onShowCanDo: () -
             Text("My kit", Modifier.weight(1f), Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Pill("Close", false, onClick = onClose)
         }
+        Text("Body", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (body in ExerciseSex.entries) Pill(if (body == ExerciseSex.MALE) "Male" else "Female", Wear.sex.value == body, color = Ink) { Wear.setSex(body) }
+        }
+        Text("Hat", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (h in listOf(null) + ExerciseHat.entries) Pill(h.title, Wear.hat.value == h, color = Ink) { Wear.setHat(h) }
+        }
+        Text("Every exercise and workout uses these, on the TV too.", color = Quiet, fontSize = 13.sp)
+        Text("Equipment", Modifier.padding(top = 12.dp), Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Text("Tick what you have. Bodyweight and stretches always count.", color = Quiet, fontSize = 14.sp)
         HaveEditor(owned, prefs) { owned = it }
         Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {

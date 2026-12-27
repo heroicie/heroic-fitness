@@ -42,7 +42,8 @@ import app.talktofit.exerciseplayer.ExerciseTheme
 
 @Composable
 fun ExerciseScreen(exercise: Exercise, all: List<Exercise>, library: ExerciseLibrary, favourite: Boolean, onFavourite: () -> Unit, onPrevious: () -> Unit, onNext: () -> Unit) {
-    var sex by remember { mutableStateOf(ExerciseSex.MALE) }
+    val sex by Wear.sex
+    val hat by Wear.hat
     var playing by remember { mutableStateOf(true) }
     var speed by remember { mutableFloatStateOf(1f) }
     var frame by remember(exercise) { mutableIntStateOf(0) }
@@ -67,11 +68,6 @@ fun ExerciseScreen(exercise: Exercise, all: List<Exercise>, library: ExerciseLib
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             Star(favourite, onFavourite)
-            Row(Modifier.panel()) {
-                for (body in ExerciseSex.entries) {
-                    Pill(if (body == ExerciseSex.MALE) "Male" else "Female", sex == body) { sex = body }
-                }
-            }
         }
         var editing by remember(exercise) { mutableStateOf(false) }
         ClassLine(exercise, editing) { editing = !editing }
@@ -86,7 +82,7 @@ fun ExerciseScreen(exercise: Exercise, all: List<Exercise>, library: ExerciseLib
         Box(Modifier.weight(1f).fillMaxWidth()) {
             ExercisePlayer(
                 exercise, library, Modifier.fillMaxSize(),
-                sex = sex, playing = playing, speed = speed, frame = goTo, mistake = mistake, wrong = wrong, muscle = muscle,
+                sex = sex, hat = hat, playing = playing, speed = speed, frame = goTo, mistake = mistake, wrong = wrong, muscle = muscle,
                 theme = ExerciseTheme.LIGHT,
                 onMuscle = { muscle = it }, onFrame = { frame = it }, onError = { error = it.message ?: "$it" },
             )

@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import app.talktofit.exerciseplayer.Exercise
+import app.talktofit.exerciseplayer.ExerciseHat
 import app.talktofit.exerciseplayer.ExerciseLibrary
 import app.talktofit.exerciseplayer.ExercisePlayer
 import app.talktofit.exerciseplayer.ExerciseSex
@@ -68,7 +69,7 @@ private val Cool = Color(0xff73b0ff)
 /** Shows the planned session and starts it. */
 @Composable
 fun WorkoutPreview(
-    session: Session, sex: ExerciseSex, onSex: ((ExerciseSex) -> Unit)?, onStart: () -> Unit, onShuffle: (() -> Unit)?, onClose: () -> Unit,
+    session: Session, onStart: () -> Unit, onShuffle: (() -> Unit)?, onClose: () -> Unit,
     onSave: ((String) -> Unit)? = null, all: List<Exercise> = emptyList(), onEdit: ((List<Block>) -> Unit)? = null,
 ) {
     BackHandler(onBack = onClose)
@@ -92,9 +93,6 @@ fun WorkoutPreview(
             if (onShuffle != null) Pill("Shuffle", false, onClick = onShuffle)
             if (onSave != null) Pill(if (saved) "Saved" else if (changed) "Save changes" else "Save", saved, color = Good) { naming = true }
             if (onEdit != null) Pill(if (editing) "Done" else "Edit", editing, color = Calm) { editing = !editing; open = null }
-        }
-        if (onSex != null) Row(Modifier.panel()) {
-            for (body in ExerciseSex.entries) Pill(if (body == ExerciseSex.MALE) "Male" else "Female", sex == body) { onSex(body) }
         }
         if (naming && onSave != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -154,7 +152,7 @@ fun TextBox(text: String, hint: String, modifier: Modifier = Modifier, onChange:
 
 /** The timed session, laid out for a wide screen such as a TV or a cast phone. */
 @Composable
-fun WorkoutScreen(session: Session, library: ExerciseLibrary, sex: ExerciseSex, onDone: () -> Unit = {}, onExit: () -> Unit) {
+fun WorkoutScreen(session: Session, library: ExerciseLibrary, sex: ExerciseSex, hat: ExerciseHat?, onDone: () -> Unit = {}, onExit: () -> Unit) {
     val blocks = session.blocks
     val all = remember(blocks) { steps(blocks) }
     val total = remember(all) { all.sumOf { it.seconds } }
@@ -260,7 +258,7 @@ fun WorkoutScreen(session: Session, library: ExerciseLibrary, sex: ExerciseSex, 
             val wide = maxWidth > maxHeight
             val player = @Composable { modifier: Modifier ->
                 ExercisePlayer(
-                    block.exercise, library, modifier, sex = sex, playing = !paused,
+                    block.exercise, library, modifier, sex = sex, hat = hat, playing = !paused,
                     theme = ExerciseTheme.DARK,
                     onFrame = { f ->
                         if (step.kind == Kind.WORK && f < last - block.exercise.frames / 2) reps++

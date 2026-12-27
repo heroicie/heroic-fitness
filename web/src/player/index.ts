@@ -25,6 +25,8 @@ export interface PlayerOptions {
   onFrame?: (frame: number) => void
   /** A click on the body: 1 is the first muscle, 0 is none. */
   onMuscle?: (muscle: number) => void
+  /** A hat on the head, or none. Can be changed later with `hat`. */
+  hat?: HatKind | null
 }
 
 const FOV = 6
@@ -48,7 +50,12 @@ interface Loaded {
   props: [joint: number | null, object: THREE.Object3D][]
   parts: THREE.Mesh[]
   rigid: THREE.Mesh[]
+  hat: THREE.Group | null
 }
+
+/** The hats the player can draw on the head. */
+export type HatKind = 'santa' | 'bsj'
+export const HATS: HatKind[] = ['santa', 'bsj']
 
 /** Plays one exercise at a time in a canvas. */
 export class ExercisePlayer {
@@ -81,12 +88,54 @@ export class ExercisePlayer {
   private mistake: Mistake | null = null
   private wrong = false
   speed = 1
+  private wearing: HatKind | null = null
+  private facing: number | null = null
+  private crest: THREE.Texture | null = null
+
+  /** The hat on the head, or null for none. */
+  get hat() {
+    return this.wearing
+  }
+
+  set hat(kind: HatKind | null) {
+    this.wearing = kind
+    if (this.loaded) {
+      if (this.loaded.hat) this.loaded.group.remove(this.loaded.hat)
+      this.loaded.hat = this.makeHat(this.loaded.skin)
+      if (this.loaded.hat) this.loaded.group.add(this.loaded.hat)
+      this.draw()
+    }
+    this.wake()
+  }
+
+  /** Looks from straight in front of the body, turned [degrees] to its left, and stops turning by itself. */
+  face(degrees: number | null = 0) {
+    this.facing = degrees
+    if (!this.loaded) return
+    this.home = this.view(this.loaded.skin.clip.header.camera)
+    this.controls.autoRotate = degrees === null && !still()
+    this.move = null
+    this.look(this.home)
+    this.wake()
+  }
+
+  private makeHat(skin: Skin) {
+    const { x, z } = skin.brimHalf
+    if (this.wearing === 'santa') return santaHat(x, z)
+    if (this.wearing === 'bsj') {
+      this.crest ??= new THREE.TextureLoader().load(`${this.options.data.replace(/\/$/, '')}/hats/bsj-crest.png`, () => this.wake())
+      this.crest.colorSpace = THREE.SRGBColorSpace
+      return beanie(skin, this.crest)
+    }
+    return null
+  }
 
   constructor(
     readonly canvas: HTMLCanvasElement,
     private readonly options: PlayerOptions,
   ) {
     this.library = new Library(options.data.replace(/\/$/, ''))
+    this.wearing = options.hat ?? null
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true })
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio))
     this.setColors(options.accent ?? 0xff5a4e, options.background ?? null)
@@ -181,8 +230,10 @@ export class ExercisePlayer {
     const turning = rigid.length ? (group.children.slice(-rigid.length) as THREE.Mesh[]) : []
     if (clip.header.water) group.add(surface(clip.header.water))
     if (clip.header.shadows && !clip.header.water) group.add(floor(clip.header.shadows))
+    const hat = this.makeHat(skin)
+    if (hat) group.add(hat)
     this.scene.add(group)
-    this.loaded = { skin, group, body, props, parts, rigid: turning }
+    this.loaded = { skin, group, body, props, parts, rigid: turning, hat }
 
     this.clock = 0
     this.last = 0
@@ -344,8 +395,9 @@ export class ExercisePlayer {
 
   private draw() {
     if (!this.loaded) return
-    const { skin, body, props, parts, rigid } = this.loaded
+    const { skin, body, props, parts, rigid, hat } = this.loaded
     skin.pose(this.frame, this.weights)
+    if (hat && skin.head(hat.position, hat.quaternion)) hat.position.add(hatTop.copy(skin.brim).applyQuaternion(hat.quaternion))
     const position = body.getAttribute('position').array as Float32Array
     const normal = body.getAttribute('normal').array as Float32Array
     for (let i = 0; i < skin.weld.length; i++) {
@@ -416,9 +468,12 @@ export class ExercisePlayer {
 
   private view({ center, from, height, width }: Framing): View {
     const tall = Math.max(height, width / this.camera.aspect)
+    const side = this.facing === null ? null : THREE.MathUtils.degToRad(this.facing)
+    const view = new THREE.Vector3(...from).normalize()
+    if (side !== null) view.set(Math.sin(side), view.y, Math.cos(side)).normalize()
     return {
       target: new THREE.Vector3(...center),
-      from: new THREE.Vector3(...from).normalize(),
+      from: view,
       distance: tall / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2))),
     }
   }
@@ -481,6 +536,260 @@ export class ExercisePlayer {
     })
     this.options.onMuscle(muscle)
   }
+}
+
+const hatTop = new THREE.Vector3()
+
+/**
+ * A Santa hat whose brim fits round a head [halfX] by [halfZ] across, in the axes of the rest
+ * pose with the middle of the brim at the origin. The body looks towards +z, so the tip falls back.
+ */
+function santaHat(halfX: number, halfZ: number) {
+  const red = new THREE.MeshStandardMaterial({ color: 0xc8102e, roughness: 0.85, side: THREE.DoubleSide })
+  const white = new THREE.MeshStandardMaterial({ color: 0xf6f4ef, roughness: 1 })
+  const hat = new THREE.Group()
+  const tube = 0.2 * halfX
+  // The fur rolls round the head, its inside just touching the skin.
+  const ring = new THREE.TorusGeometry(1, tube, 14, 56)
+  ring.rotateX(Math.PI / 2)
+  const positions = ring.getAttribute('position')
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i)
+    const z = positions.getZ(i)
+    const out = Math.hypot(x, z) || 1
+    const angle = Math.atan2(z, x)
+    const reach = out - 1
+    positions.setXYZ(i, Math.cos(angle) * (halfX + 0.6 * tube + reach), positions.getY(i), Math.sin(angle) * (halfZ + 0.6 * tube + reach))
+  }
+  ring.computeVertexNormals()
+  const brim = new THREE.Mesh(ring, white)
+  hat.add(brim)
+  const r = halfX + 0.4 * tube
+  const { geometry, tip } = bentCone(r, 2.9 * halfX, 1.5 * halfX, (halfZ + 0.4 * tube) / r)
+  const cone = new THREE.Mesh(geometry, red)
+  cone.position.y = 0.3 * tube
+  hat.add(cone)
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.34 * halfX, 20, 14), white)
+  ball.position.copy(tip).add(cone.position)
+  hat.add(ball)
+  for (const mesh of [brim, cone, ball]) mesh.frustumCulled = false
+  return hat
+}
+
+/**
+ * The Ballinteer St Johns beanie: black knit with a folded cuff, three orange stripes on the crown,
+ * an orange and black bobble, and the club crest on the front of the cuff. Shaped over the head of
+ * [skin] with a small gap, with the middle of the brim at the origin.
+ */
+function beanie(skin: Skin, crest: THREE.Texture) {
+  const m = skin.headWidth / 0.168 // metres for a head 17 cm wide
+  const top = skin.shapeHigh - skin.brim.y
+  const cuffBottom = -0.04 * m
+  const cuffTop = 0.035 * m
+  const crownTop = top + 0.065 * m
+  const around = 64
+  // Heights of the rings, from the bottom of the cuff to the top, and how far each stands off the head.
+  const rings: [y: number, gap: number][] = [[cuffBottom, 0.007 * m], [cuffBottom + 0.004 * m, 0.013 * m], [cuffTop - 0.004 * m, 0.013 * m], [cuffTop, 0.011 * m], [cuffTop + 0.002 * m, 0.01 * m]]
+  const reach = (y: number, gap: number, angle: number) => skin.headReach(Math.min(y, top - 0.004 * m), angle) + gap
+  const positions: number[] = []
+  const uvs: number[] = []
+  const indices: number[] = []
+  const add = (x: number, y: number, z: number, u: number) => {
+    positions.push(x, y, z)
+    uvs.push(u, (y - cuffBottom) / (crownTop - cuffBottom))
+  }
+  rings.forEach(([y, gap]) => {
+    for (let j = 0; j <= around; j++) {
+      const angle = (2 * Math.PI * j) / around
+      const r = reach(y, gap, angle)
+      add(Math.cos(angle) * r, y, Math.sin(angle) * r, j / around)
+    }
+  })
+  // The crown: a stretched tube as wide as the top of the cuff, rounding over in a full dome (a
+  // superellipse), never closer to the skin than [clear].
+  const start = rings[rings.length - 1]
+  const clear = 0.006 * m
+  const steps = 28
+  for (let i = 1; i <= steps; i++) {
+    const theta = (i / steps) * (Math.PI / 2)
+    const out = Math.cos(theta) ** (2 / 3)
+    const up = Math.sin(theta) ** (2 / 3)
+    const y = start[0] + (crownTop - start[0]) * up
+    for (let j = 0; j <= around; j++) {
+      const angle = (2 * Math.PI * j) / around
+      const r = i === steps ? 0 : Math.max(reach(start[0], start[1], angle) * out, skin.headReach(y, angle) + clear)
+      add(Math.cos(angle) * r, y, Math.sin(angle) * r, j / around)
+    }
+  }
+  // The crown leans a little back, the way the knit settles on a worn beanie.
+  for (let k = 0; k < positions.length; k += 3) {
+    const t = Math.max(0, (positions[k + 1] - cuffTop) / (crownTop - cuffTop))
+    positions[k + 2] -= 0.018 * m * t * t
+  }
+  const count = positions.length / 3 / (around + 1)
+  for (let i = 0; i < count - 1; i++) {
+    for (let j = 0; j < around; j++) {
+      const k = i * (around + 1) + j
+      indices.push(k, k + around + 1, k + 1, k + 1, k + around + 1, k + around + 2)
+    }
+  }
+  const shell = new THREE.BufferGeometry()
+  shell.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  shell.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  shell.setIndex(indices)
+  shell.computeVertexNormals()
+  const knit = new THREE.MeshStandardMaterial({ map: stripes((cuffTop - cuffBottom) / (crownTop - cuffBottom)), roughness: 0.95, side: THREE.DoubleSide })
+  const body = new THREE.Mesh(shell, knit)
+  const hat = new THREE.Group()
+  hat.add(body)
+
+  // The crest, curved round the front of the cuff, just outside the knit. Square, so as wide as the cuff is tall.
+  const tall = (cuffTop - cuffBottom) * 0.94
+  const middle = (cuffTop + cuffBottom) / 2
+  // Outside the knit at every height it covers, as the cuff bulges more over the brow than higher up.
+  const outside = (angle: number) => {
+    let most = 0
+    for (let k = 0; k <= 8; k++) most = Math.max(most, reach(middle + (k / 8 - 0.5) * tall, 0.013 * m, angle))
+    return most + 0.002 * m
+  }
+  const front = outside(Math.PI / 2)
+  const span = tall / front
+  const badge: number[] = []
+  const badgeUv: number[] = []
+  const badgeIndex: number[] = []
+  const cols = 16
+  for (let r = 0; r <= 1; r++) {
+    for (let c = 0; c <= cols; c++) {
+      const angle = Math.PI / 2 + span * (0.5 - c / cols)
+      const out = outside(angle)
+      badge.push(Math.cos(angle) * out, middle + (r - 0.5) * tall, Math.sin(angle) * out)
+      badgeUv.push(c / cols, r)
+      if (r === 0 && c < cols) badgeIndex.push(c, c + cols + 1, c + 1, c + 1, c + cols + 1, c + cols + 2)
+    }
+  }
+  const patch = new THREE.BufferGeometry()
+  patch.setAttribute('position', new THREE.Float32BufferAttribute(badge, 3))
+  patch.setAttribute('uv', new THREE.Float32BufferAttribute(badgeUv, 2))
+  patch.setIndex(badgeIndex)
+  patch.computeVertexNormals()
+  const logo = new THREE.Mesh(patch, new THREE.MeshStandardMaterial({ map: crest, transparent: true, alphaTest: 0.3, roughness: 0.7, side: THREE.DoubleSide }))
+  hat.add(logo)
+
+  const bobble = new THREE.Mesh(pompom(0.036 * m), new THREE.MeshStandardMaterial({ map: fluff(), roughness: 1 }))
+  bobble.position.set(0, crownTop + 0.02 * m, -0.018 * m)
+  hat.add(bobble)
+  for (const mesh of [body, logo, bobble]) mesh.frustumCulled = false
+  return hat
+}
+
+const ORANGE = '#f26f21'
+const BLACK = '#17181b'
+const GREY = '#8a8d92'
+
+/** Black knit with three orange stripes on the crown, from the bottom of the cuff (v = 0) up. The cuff ends at [cuff]. */
+function stripes(cuff: number) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 64
+  canvas.height = 256
+  const g = canvas.getContext('2d')!
+  g.fillStyle = BLACK
+  g.fillRect(0, 0, 64, 256)
+  // Up the crown: orange, a grey gap, orange, a black gap, orange. Canvas y runs down, v runs up.
+  const crown = 1 - cuff
+  const bands: [number, number, string][] = [
+    [0.08, 0.2, ORANGE], [0.2, 0.25, GREY], [0.25, 0.37, ORANGE], [0.47, 0.59, ORANGE],
+  ]
+  for (const [a, b, colour] of bands) {
+    const from = cuff + a * crown
+    const to = cuff + b * crown
+    g.fillStyle = colour
+    g.fillRect(0, 256 * (1 - to), 64, 256 * (to - from))
+  }
+  // Knit ribs.
+  g.fillStyle = 'rgba(255,255,255,0.05)'
+  for (let x = 0; x < 64; x += 4) g.fillRect(x, 0, 1, 256)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.wrapS = THREE.RepeatWrapping
+  texture.repeat.x = 6
+  return texture
+}
+
+/** Orange, grey and black flecks, for the bobble. */
+function fluff() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 256
+  const g = canvas.getContext('2d')!
+  g.fillStyle = ORANGE
+  g.fillRect(0, 0, 256, 256)
+  let seed = 7
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const colours = [ORANGE, '#d8601b', GREY, '#b9bcc0', BLACK, '#2a2b2e']
+  for (let i = 0; i < 2200; i++) {
+    g.fillStyle = colours[Math.floor(random() * colours.length)]
+    g.beginPath()
+    g.ellipse(256 * random(), 256 * random(), 3 + 7 * random(), 2 + 3 * random(), 6 * random(), 0, 2 * Math.PI)
+    g.fill()
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  return texture
+}
+
+/** A fluffy ball of [radius]: a sphere with soft, uneven tufts. */
+function pompom(radius: number) {
+  const geometry = new THREE.IcosahedronGeometry(radius, 5)
+  const position = geometry.getAttribute('position')
+  const v = new THREE.Vector3()
+  for (let i = 0; i < position.count; i++) {
+    v.fromBufferAttribute(position, i).normalize()
+    const bump = 0.06 * Math.sin(17 * v.x + 3) * Math.sin(19 * v.y + 1) * Math.sin(23 * v.z + 2) + 0.04 * Math.sin(41 * v.x * v.y + 31 * v.z)
+    v.multiplyScalar(radius * (1 + bump))
+    position.setXYZ(i, v.x, v.y, v.z)
+  }
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+/**
+ * A cone of [radius] at its base on y = 0, [height] tall, whose tip bends [back] towards -z along a
+ * curve that leaves the base straight up. [depth] stretches it front to back, like the brim.
+ */
+function bentCone(radius: number, height: number, back: number, depth: number) {
+  const around = 32
+  const along = 24
+  const a = new THREE.Vector3(0, 0, 0)
+  const b = new THREE.Vector3(0, 0.75 * height, 0)
+  const c = new THREE.Vector3(0, height, -back)
+  const point = (t: number) => new THREE.Vector3().addScaledVector(a, (1 - t) ** 2).addScaledVector(b, 2 * (1 - t) * t).addScaledVector(c, t * t)
+  const tangent = (t: number) => new THREE.Vector3().subVectors(b, a).multiplyScalar(2 * (1 - t)).addScaledVector(new THREE.Vector3().subVectors(c, b), 2 * t).normalize()
+  const side = new THREE.Vector3(1, 0, 0)
+  const positions: number[] = []
+  const indices: number[] = []
+  for (let i = 0; i <= along; i++) {
+    const t = i / along
+    const centre = point(t)
+    // The bend is in the y-z plane, so x stays sideways and the other axis turns with the curve.
+    const front = new THREE.Vector3().crossVectors(side, tangent(t))
+    const size = radius * Math.max(0.06, (1 - t) ** 0.9)
+    for (let j = 0; j <= around; j++) {
+      const angle = (2 * Math.PI * j) / around
+      positions.push(
+        centre.x + size * Math.cos(angle) * side.x + size * depth * Math.sin(angle) * front.x,
+        centre.y + size * Math.cos(angle) * side.y + size * depth * Math.sin(angle) * front.y,
+        centre.z + size * Math.cos(angle) * side.z + size * depth * Math.sin(angle) * front.z,
+      )
+      if (i < along && j < around) {
+        const k = i * (around + 1) + j
+        indices.push(k, k + around + 1, k + 1, k + 1, k + around + 1, k + around + 2)
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return { geometry, tip: point(1) }
 }
 
 function equipment(asset: Asset<Header>) {

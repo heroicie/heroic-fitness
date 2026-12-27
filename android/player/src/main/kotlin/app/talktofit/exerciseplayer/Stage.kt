@@ -10,8 +10,12 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /** Everything that is needed to draw a clip, ready to go to the graphics card. */
-internal class Scene(files: ClipFiles, val picture: Picture, val opacity: List<Float>) {
+internal class Scene(files: ClipFiles, val picture: Picture, val opacity: List<Float>, hat: ExerciseHat? = null, crest: android.graphics.Bitmap? = null) {
     val skin = Skin(files.clip, files.rig)
+
+    /** The hat, made on the loading thread, and where its middle sits in the rest pose. */
+    val head = if (hat != null && skin.headJoint >= 0) Head(skin) else null
+    val hat = head?.let { Hats.build(hat!!, it, crest) }.orEmpty()
     val equipment = files.equipment
     val shadows = skin.header.shadows.takeIf { it.isNotEmpty() && skin.header.water == null }?.let(Picture::shadows)
 }
@@ -31,6 +35,7 @@ internal class Stage(private val events: Events) : GLSurfaceView.Renderer {
         val backdrop = Program(Shaders.COVER, Shaders.BACKDROP)
         val floor = Program(Shaders.FLOOR, Shaders.SHADOWS)
         val water = Program(Shaders.WATER, Shaders.WATER_COLOR)
+        val hat = Program(Shaders.HAT, Shaders.HAT_COLOR)
     }
 
     private class Loaded(val scene: Scene, kit: Kit) {
@@ -48,11 +53,15 @@ internal class Stage(private val events: Events) : GLSurfaceView.Renderer {
         val hands = scene.skin.propJoints.map { Place() }.ifEmpty { listOf(Place()) }
         val parts = Parts(header)
         val shadows = scene.shadows?.upload() ?: 0
+        val hat = scene.hat.map(::HatMesh)
+        val hatPlace = Place()
+        var wearing = false
 
         fun release() {
             body.release()
             equipment.values.forEach(Equipment::release)
             parts.release()
+            hat.forEach(HatMesh::release)
             glDeleteTextures(1, intArrayOf(shadows), 0)
         }
     }
@@ -178,6 +187,11 @@ internal class Stage(private val events: Events) : GLSurfaceView.Renderer {
         glUniform1f(kit.skin["uMost"], if (marked) 0.9f else 0.8f)
         loaded.body.draw(kit.skin)
 
+        if (loaded.wearing && loaded.hat.isNotEmpty()) {
+            light(kit.hat)
+            loaded.hat.forEach { it.draw(kit.hat, loaded.hatPlace) }
+        }
+
         light(kit.solid)
         glUniform1f(kit.solid["uAlpha"], 1f)
         for ((thing, place) in loaded.still + loaded.machine) thing.draw(kit.solid, place)
@@ -204,6 +218,13 @@ internal class Stage(private val events: Events) : GLSurfaceView.Renderer {
             loaded.machine.forEachIndexed { i, (_, place) -> place.set(skin.places, 7 * i) }
             if (skin.propJoints.isEmpty()) skin.bar.copyInto(loaded.hands[0].move)
             else skin.propJoints.forEachIndexed { i, joint -> skin.hold(joint, loaded.hands[i].move, loaded.hands[i].turn) }
+            val head = loaded.scene.head
+            loaded.wearing = head != null && skin.head(loaded.hatPlace.move, loaded.hatPlace.turn)
+            if (loaded.wearing) {
+                val middle = head!!.brim.copyOf()
+                loaded.hatPlace.turn.turn(middle)
+                for (c in 0..2) loaded.hatPlace.move[c] += middle[c]
+            }
             posed = true
         }
         if (!painted) {

@@ -135,7 +135,7 @@ fun RemoteScreen(all: List<Exercise>, favourites: Set<String>, sex: ExerciseSex,
     fun sendSession(s: Session) {
         current = s
         name = s.title
-        send("/plan", Plan(s, sex).json())
+        send("/plan", Plan(s, Wear.sex.value, Wear.hat.value).json())
     }
     fun newPlan() {
         current = null

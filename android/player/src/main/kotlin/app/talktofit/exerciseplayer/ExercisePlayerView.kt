@@ -129,6 +129,9 @@ class ExercisePlayerView @JvmOverloads constructor(context: Context, attributes:
     }
 
     /** Loads an exercise and starts it. A second call replaces the first. */
+    /** A hat on the head, or none. Takes effect at the next [load]. */
+    var hat: ExerciseHat? = null
+
     fun load(exercise: Exercise, sex: ExerciseSex, library: ExerciseLibrary) {
         val id = ++request
         val known = picture?.takeIf { it.first == sex }?.second
@@ -140,6 +143,7 @@ class ExercisePlayerView @JvmOverloads constructor(context: Context, attributes:
                     library.files(exercise.id, sex),
                     known ?: Picture.decode(library.picture(sex)),
                     exercise.muscles.map { 0.8f * it.share },
+                    hat, if (hat == ExerciseHat.BSJ) library.crest() else null,
                 )
                 post {
                     if (id != request) return@post

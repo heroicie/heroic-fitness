@@ -196,6 +196,42 @@ void main() {
   oColor = vec4(display(lit(color, 0.6)), 1.0);
 }"""
 
+    /** A hat: like [SOLID], with a picture. */
+    const val HAT = HEAD + """
+layout(location = 0) in vec3 aPoint;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec2 aUv;
+uniform mat4 uCamera;
+uniform vec3 uMove;
+uniform vec4 uTurn;
+uniform vec3 uScale;
+out vec3 vPoint;
+out vec3 vNormal;
+out vec2 vUv;
+
+vec3 turn(vec3 p) {
+  return p + 2.0 * cross(uTurn.xyz, cross(uTurn.xyz, p) + uTurn.w * p);
+}
+
+void main() {
+  vPoint = turn(aPoint * uScale) + uMove;
+  vNormal = turn(aNormal / uScale);
+  vUv = aUv;
+  gl_Position = uCamera * vec4(vPoint, 1.0);
+}"""
+
+    const val HAT_COLOR = HEAD + LIGHT + """
+in vec2 vUv;
+uniform sampler2D uMap;
+uniform float uRough;
+
+void main() {
+  vec4 c = texture(uMap, vUv);
+  // The edge of the crest is cut out, not blended.
+  if (c.a < 0.3) discard;
+  oColor = vec4(display(lit(linear(c.rgb / max(c.a, 1e-3)), uRough)), 1.0);
+}"""
+
     const val SOLID_COLOR = HEAD + LIGHT + """
 uniform vec3 uColor;
 uniform float uRough;

@@ -1,6 +1,7 @@
 package app.talktofit.exerciseplayer.example
 
 import app.talktofit.exerciseplayer.Exercise
+import app.talktofit.exerciseplayer.ExerciseHat
 import app.talktofit.exerciseplayer.ExerciseSex
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,7 +13,7 @@ import java.security.MessageDigest
 import java.util.concurrent.Executors
 
 /** A session sent by the phone to the TV. */
-data class Plan(val session: Session, val sex: ExerciseSex) {
+data class Plan(val session: Session, val sex: ExerciseSex, val hat: ExerciseHat? = null) {
     val blocks get() = session.blocks
 }
 
@@ -48,7 +49,7 @@ object Hub {
     @Volatile var catalog: Map<String, Exercise> = emptyMap()
 }
 
-fun Plan.json(): String = JSONObject().put("sex", sex.name).put("id", session.id).put("title", session.title)
+fun Plan.json(): String = JSONObject().put("sex", sex.name).put("hat", hat?.name ?: "").put("id", session.id).put("title", session.title)
     .put("blocks", session.blocks.json())
     .put("overrides", Overrides.json(session.blocks.mapNotNull { b -> Overrides[b.exercise.id]?.let { b.exercise.id to it } }.toMap()))
     .toString()
@@ -62,7 +63,7 @@ private fun parsePlan(text: String, catalog: Map<String, Exercise>): Plan? {
     val blocks = blocksFrom(list, catalog)
     if (blocks.size != list.length()) return null
     val id = json.optString("id").take(64).ifEmpty { java.util.UUID.randomUUID().toString() }
-    return Plan(Session(json.optString("title").take(80).ifEmpty { "Workout" }, blocks, id), ExerciseSex.valueOf(json.getString("sex")))
+    return Plan(Session(json.optString("title").take(80).ifEmpty { "Workout" }, blocks, id), ExerciseSex.valueOf(json.getString("sex")), Wear.hatOf(json.optString("hat")))
 }
 
 /**

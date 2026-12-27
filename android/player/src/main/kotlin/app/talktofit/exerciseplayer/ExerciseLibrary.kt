@@ -22,6 +22,9 @@ class ExerciseLibrary private constructor(private val read: (path: String) -> By
 
     internal fun picture(sex: ExerciseSex) = read("skins/${sex.key}.jpg")
 
+    /** The crest on the BSJ hat, or null in a copy of the data without it. */
+    internal fun crest() = runCatching { read("hats/bsj-crest.png") }.getOrNull()?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+
     internal fun files(id: String, sex: ExerciseSex): ClipFiles {
         val clip = Asset.clip(read("clips/$id-${sex.key}.bin"))
         val header = clip.header

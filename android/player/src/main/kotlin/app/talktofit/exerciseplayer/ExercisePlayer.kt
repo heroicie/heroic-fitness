@@ -27,6 +27,7 @@ fun ExercisePlayer(
     muscle: Int? = null,
     theme: ExerciseTheme = ExerciseTheme.SOFT_BLUE,
     accent: Color = Color(0xffff5a4e),
+    hat: ExerciseHat? = null,
     onMuscle: (Int) -> Unit = {},
     onFrame: (Int) -> Unit = {},
     onError: (Exception) -> Unit = {},
@@ -48,9 +49,11 @@ fun ExercisePlayer(
                 shown.wrong = wrong
                 view.compare(mistake, wrong)
             }
-            if (shown.exercise != exercise.id || shown.sex != sex) {
+            if (shown.exercise != exercise.id || shown.sex != sex || shown.hat != hat) {
                 shown.exercise = exercise.id
                 shown.sex = sex
+                shown.hat = hat
+                view.hat = hat
                 view.load(exercise, sex, library)
             }
             if (muscle != null) view.muscle = muscle
@@ -66,6 +69,7 @@ fun ExercisePlayer(
 private class Shown {
     var exercise: String? = null
     var sex: ExerciseSex? = null
+    var hat: ExerciseHat? = null
     var mistake: Exercise.Mistake? = null
     var wrong = true
     var frame: Int? = null

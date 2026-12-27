@@ -196,6 +196,21 @@ internal class Skin(val clip: Asset, rig: Asset) {
         }
     }
 
+    /** The head joint, for a hat; -1 in a rig without one. */
+    val headJoint = rig.header.joints.indexOf("head")
+
+    /** How the head moved from the rest pose: a point p of the rest pose is now at turn · p + move. */
+    fun head(move: FloatArray, turn: Quaternion): Boolean {
+        if (headJoint < 0) return false
+        val k = 12 * headJoint
+        val joint = joints[headJoint]
+        turn.fromMatrix(now, k).multiply(qb.set(joint.rest).conjugate())
+        joint.origin.copyInto(va)
+        turn.turn(va)
+        for (c in 0..2) move[c] = now[k + 4 * c + 3] - va[c]
+        return true
+    }
+
     /** Where a hand holds its dumbbell. */
     fun hold(joint: Int, position: FloatArray, turn: Quaternion) {
         for (c in 0..2) position[c] = now[12 * joint + 4 * c + 3]

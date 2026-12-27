@@ -76,7 +76,7 @@ private fun Example(library: ExerciseLibrary) {
     val exercises by produceState(emptyList<Exercise>()) {
         value = withContext(Dispatchers.IO) { Gear.load(context.assets); library.exercises() }
     }
-    val prefs = remember { context.getSharedPreferences("favourites", 0).also { Kit.added.load(it); Area.added.load(it); Extras.load(it); Overrides.load(it); Lists.load(it) } }
+    val prefs = remember { context.getSharedPreferences("favourites", 0).also { Kit.added.load(it); Area.added.load(it); Extras.load(it); Overrides.load(it); Lists.load(it); Wear.load(it) } }
     val store = remember { Store(prefs) }
     // Edits that the app now ships as its own values stop being edits.
     LaunchedEffect(exercises) { if (exercises.isNotEmpty()) Overrides.tidy(exercises) }
@@ -94,7 +94,8 @@ private fun Example(library: ExerciseLibrary) {
     var session by remember { mutableStateOf<Session?>(null) }
     /** Whether Shuffle can make a new one: not for a saved or repeated workout. */
     var fresh by remember { mutableStateOf(true) }
-    var sex by remember { mutableStateOf(ExerciseSex.valueOf(prefs.getString("sex", "MALE") ?: "MALE")) }
+    val sex by Wear.sex
+    val hat by Wear.hat
     var search by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     var area by remember { mutableStateOf<Area?>(null) }
@@ -124,11 +125,11 @@ private fun Example(library: ExerciseLibrary) {
             screen == Screen.KIT -> MyKitScreen(exercises, prefs, onShowCanDo = { onlyCanDo = true; screen = Screen.LIST }) { screen = Screen.LIST }
             screen == Screen.GOAL -> GoalScreen(prefs, store, onChange = { goalTick++ }) { goalTick++; screen = Screen.LIST }
             screen == Screen.HISTORY -> HistoryScreen(exercises, store, onRepeat = { show(it.copy(id = java.util.UUID.randomUUID().toString()), false) }) { screen = Screen.LIST }
-            screen == Screen.RUN && current != null -> WorkoutScreen(current, library, sex, onDone = { store.finish(current) }) {
+            screen == Screen.RUN && current != null -> WorkoutScreen(current, library, sex, hat, onDone = { store.finish(current) }) {
                 screen = Screen.LIST; session = null
             }
             screen == Screen.PREVIEW && current != null -> WorkoutPreview(
-                current, sex, { sex = it; prefs.edit().putString("sex", it.name).apply() },
+                current,
                 onStart = { screen = Screen.RUN },
                 onShuffle = if (fresh) ({ buildSession(exercises, favourites.toSet(), prefs)?.let { session = it } }) else null,
                 onClose = { session = null; screen = Screen.PLAN },

@@ -108,8 +108,8 @@ fun TvHost(library: ExerciseLibrary) {
     Box(Modifier.fillMaxSize().background(Page)) {
         val current = plan
         when {
-            current != null && running -> WorkoutScreen(current.session, library, current.sex) { running = false; Hub.plan.value = null }
-            current != null -> WorkoutPreview(current.session, current.sex, null, { running = true }, null, { Hub.plan.value = null })
+            current != null && running -> WorkoutScreen(current.session, library, current.sex, current.hat) { running = false; Hub.plan.value = null }
+            current != null -> WorkoutPreview(current.session, { running = true }, null, { Hub.plan.value = null })
             else -> Column(Modifier.fillMaxSize().safeDrawingPadding(), Arrangement.Center, Alignment.CenterHorizontally) {
                 HeroicLogo(56.dp, Modifier.padding(bottom = 20.dp))
                 Text("On your phone, open the app and choose Control TV", color = Quiet, fontSize = 22.sp)
