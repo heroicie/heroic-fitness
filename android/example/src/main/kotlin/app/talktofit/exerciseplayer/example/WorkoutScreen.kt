@@ -49,6 +49,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import app.talktofit.exerciseplayer.Exercise
 import app.talktofit.exerciseplayer.ExerciseLibrary
 import app.talktofit.exerciseplayer.ExercisePlayer
 import app.talktofit.exerciseplayer.ExerciseSex
@@ -66,7 +69,7 @@ private val Cool = Color(0xff73b0ff)
 @Composable
 fun WorkoutPreview(
     session: Session, sex: ExerciseSex, onSex: ((ExerciseSex) -> Unit)?, onStart: () -> Unit, onShuffle: (() -> Unit)?, onClose: () -> Unit,
-    onSave: ((String) -> Unit)? = null,
+    onSave: ((String) -> Unit)? = null, all: List<Exercise> = emptyList(), onEdit: ((List<Block>) -> Unit)? = null,
 ) {
     BackHandler(onBack = onClose)
     val blocks = session.blocks
@@ -74,6 +77,10 @@ fun WorkoutPreview(
     var naming by remember(session.id) { mutableStateOf(false) }
     var name by remember(session.id) { mutableStateOf(session.title) }
     var saved by remember(session.id) { mutableStateOf(false) }
+    var editing by remember(session.id) { mutableStateOf(false) }
+    var changed by remember(session.id) { mutableStateOf(false) }
+    var open by remember(session.id) { mutableStateOf<Int?>(null) }
+    fun change(new: List<Block>) { onEdit?.invoke(new); changed = true; saved = false }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
         Text(session.title, Modifier.padding(top = 16.dp), Ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(
@@ -83,7 +90,8 @@ fun WorkoutPreview(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Start", true, color = Good, onClick = onStart)
             if (onShuffle != null) Pill("Shuffle", false, onClick = onShuffle)
-            if (onSave != null) Pill(if (saved) "Saved" else "Save", saved, color = Good) { naming = true }
+            if (onSave != null) Pill(if (saved) "Saved" else if (changed) "Save changes" else "Save", saved, color = Good) { naming = true }
+            if (onEdit != null) Pill(if (editing) "Done" else "Edit", editing, color = Calm) { editing = !editing; open = null }
         }
         if (onSex != null) Row(Modifier.panel()) {
             for (body in ExerciseSex.entries) Pill(if (body == ExerciseSex.MALE) "Male" else "Female", sex == body) { onSex(body) }
@@ -96,9 +104,13 @@ fun WorkoutPreview(
                 }
             }
         }
+        if (editing) Text("Tap an exercise to change it. Save keeps the changes.", color = Quiet, fontSize = 13.sp)
         LazyColumn(Modifier.weight(1f)) {
-            itemsIndexed(blocks) { _, b ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            itemsIndexed(blocks) { i, b ->
+                Row(
+                    Modifier.fillMaxWidth().then(if (editing) Modifier.clip(Rounded).clickable { open = if (open == i) null else i } else Modifier).padding(vertical = 8.dp),
+                    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+                ) {
                     Text(b.area.title, Modifier.width(92.dp), Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Column(Modifier.weight(1f)) {
                         Text(b.exercise.name, color = Ink, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -108,6 +120,16 @@ fun WorkoutPreview(
                         Text(if (b.hold) "${b.sets} × ${b.work}s" else "${b.sets} × ${b.reps}", color = Quiet, fontSize = 14.sp)
                         Text("${b.rest}s rest", color = Quiet, fontSize = 12.sp)
                     }
+                }
+                if (editing && open == i) BlockEditor(b, i, blocks.size, onChange = { change(blocks.toMutableList().apply { set(i, it) }) }, onMove = { by ->
+                    change(blocks.toMutableList().apply { add(i + by, removeAt(i)) }); open = i + by
+                }) { change(blocks.toMutableList().apply { removeAt(i) }); open = null }
+            }
+            if (editing && all.isNotEmpty()) item(key = "add") {
+                AddExercise(all, blocks.map { it.exercise.id }.toSet()) { e ->
+                    val like = blocks.lastOrNull { it.hold == e.isStretch } ?: blocks.lastOrNull()
+                    val work = like?.work ?: 40
+                    change(blocks + Block(e, e.area, like?.sets ?: 3, work, like?.rest ?: 20, repsFor(e, work), e.isStretch))
                 }
             }
         }

@@ -196,14 +196,14 @@ fun estimateSeconds(n: Int, total: Int, fixedRest: Int? = null): Int {
     return ReadySeconds + n * sets * (work + rest) - rest
 }
 
+/** About how many reps of [e] fit in [work] seconds, at the pace of its clip. */
+fun repsFor(e: Exercise, work: Int) = (work / (e.frames.toFloat() / e.fps)).roundToInt().coerceIn(3, 30)
+
 /** Sizes the sets so that the whole session, with the start countdown, takes about [total] seconds. */
 private fun sized(picked: List<Exercise>, total: Int, fixedRest: Int? = null): List<Block> {
     if (picked.isEmpty()) return emptyList()
     val (sets, work, rest) = sizing(picked.size, total, fixedRest)
-    return picked.map {
-        val repSeconds = it.frames.toFloat() / it.fps
-        Block(it, it.area, sets, work, rest, (work / repSeconds).roundToInt().coerceIn(3, 30), it.isStretch)
-    }
+    return picked.map { Block(it, it.area, sets, work, rest, repsFor(it, work), it.isStretch) }
 }
 
 enum class Kind { READY, WORK, REST }

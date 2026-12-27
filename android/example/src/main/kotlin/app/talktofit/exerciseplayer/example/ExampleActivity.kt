@@ -133,6 +133,7 @@ private fun Example(library: ExerciseLibrary) {
                 onShuffle = if (fresh) ({ buildSession(exercises, favourites.toSet(), prefs)?.let { session = it } }) else null,
                 onClose = { session = null; screen = Screen.PLAN },
                 onSave = { name -> store.save(name, current.blocks); session = current.copy(title = name) },
+                all = exercises, onEdit = { session = current.copy(blocks = it) },
             )
             screen == Screen.PLAN -> {
                 BackHandler { screen = Screen.LIST }
