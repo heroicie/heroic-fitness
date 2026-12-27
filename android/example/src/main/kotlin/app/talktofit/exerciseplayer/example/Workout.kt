@@ -93,17 +93,18 @@ const val MaxFocusAreas = 2
  */
 fun planFocus(
     all: List<Exercise>, favourites: Set<String>, areas: Set<Area>, owned: Owned? = null, count: Int = FocusExercises,
-    total: Int = SessionSeconds, random: Random = Random,
+    total: Int = SessionSeconds, rest: Int? = null, random: Random = Random,
 ): List<Block> {
     if (areas.isEmpty()) return emptyList()
-    return pick(all.filter { !it.isStretch && (owned == null || owned.allows(it)) }, favourites, areas, count, total, random)
+    return pick(all.filter { !it.isStretch && (owned == null || owned.allows(it)) }, favourites, areas, count, total, rest, random)
 }
 
 const val MobilityExercises = 10
 
 /** Stretches and mobility drills for the whole body, held for time rather than counted. */
 fun planMobility(
-    all: List<Exercise>, favourites: Set<String>, count: Int = MobilityExercises, total: Int = SessionSeconds, random: Random = Random,
+    all: List<Exercise>, favourites: Set<String>, count: Int = MobilityExercises, total: Int = SessionSeconds, rest: Int? = null,
+    random: Random = Random,
 ): List<Block> {
     // Range of motion tests are for checking, not for a session.
     val pool = all.filter { it.isStretch && !Regex("\\btest\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.name) }
@@ -120,10 +121,10 @@ fun planMobility(
     }
     // From the feet up, roughly.
     val order = listOf(Area.LEGS, Area.GLUTES, Area.CORE, Area.BACK, Area.SHOULDERS, Area.ARMS, Area.CHEST)
-    return sized(chosen.sortedBy { order.indexOf(it.area).let { i -> if (i < 0) order.size else i } }, total)
+    return sized(chosen.sortedBy { order.indexOf(it.area).let { i -> if (i < 0) order.size else i } }, total, rest)
 }
 
-private fun pick(all: List<Exercise>, favourites: Set<String>, areas: Set<Area>, count: Int, total: Int, random: Random): List<Block> {
+private fun pick(all: List<Exercise>, favourites: Set<String>, areas: Set<Area>, count: Int, total: Int, rest: Int?, random: Random): List<Block> {
     val order = areas.toList().shuffled(random)
     val shares = order.associateWith { count / order.size }.toMutableMap()
     repeat(count - shares.values.sum()) { shares[order[it]] = shares.getValue(order[it]) + 1 }
@@ -147,17 +148,17 @@ private fun pick(all: List<Exercise>, favourites: Set<String>, areas: Set<Area>,
     for (area in order) missing += shares.getValue(area) - take(area, shares.getValue(area))
     for (area in order) if (missing > 0) missing -= take(area, missing)
     // Same area together, in the order of the areas.
-    return sized(picked.sortedBy { order.indexOf(it.area) }, total)
+    return sized(picked.sortedBy { order.indexOf(it.area) }, total, rest)
 }
 
 /**
  * A workout from one of the user's lists in [total] seconds: [count] of them at random, grouped by
  * area, or with no [count] the whole list in its own order.
  */
-fun planList(members: List<Exercise>, count: Int?, total: Int = SessionSeconds, random: Random = Random): List<Block> {
-    if (count == null) return sized(members, total)
+fun planList(members: List<Exercise>, count: Int?, total: Int = SessionSeconds, rest: Int? = null, random: Random = Random): List<Block> {
+    if (count == null) return sized(members, total, rest)
     val order = Area.entries
-    return sized(members.shuffled(random).take(count).sortedBy { order.indexOf(it.area) }, total)
+    return sized(members.shuffled(random).take(count).sortedBy { order.indexOf(it.area) }, total, rest)
 }
 
 /** The shortest and longest workout the planner offers, in minutes, and the most exercises. */
@@ -167,9 +168,20 @@ const val MaxCount = 15
 /** Rest is kept to this, so few exercises in a long time make a shorter workout instead of long waits. */
 const val MaxRest = 90
 
-/** Sets, and seconds of work and rest a set, for [n] exercises in [total] seconds. */
-private fun sizing(n: Int, total: Int): Triple<Int, Int, Int> {
+/** The rest the planner offers to fix, in seconds; otherwise it is worked out. */
+const val MinRest = 5
+
+/**
+ * Sets, and seconds of work and rest a set, for [n] exercises in [total] seconds. With a fixed
+ * [rest], the number of sets and the work around it fill the time instead.
+ */
+private fun sizing(n: Int, total: Int, rest: Int? = null): Triple<Int, Int, Int> {
     val slot = (total - ReadySeconds) / n
+    if (rest != null) {
+        val sets = (slot / (40f + rest)).roundToInt().coerceIn(1, 12)
+        val work = ((slot / sets - rest) / 5f).roundToInt().times(5).coerceIn(MinWork, MaxWork)
+        return Triple(sets, work, rest)
+    }
     val sets = (slot / 60f).roundToInt().coerceIn(1, 12)
     val setTime = slot / sets
     val work = (setTime * 0.7f / 5).roundToInt().times(5).coerceIn(MinWork, MaxWork)
@@ -178,16 +190,16 @@ private fun sizing(n: Int, total: Int): Triple<Int, Int, Int> {
 }
 
 /** How long [n] exercises sized for [total] seconds really take, for the planner to show. */
-fun estimateSeconds(n: Int, total: Int): Int {
+fun estimateSeconds(n: Int, total: Int, fixedRest: Int? = null): Int {
     if (n <= 0) return 0
-    val (sets, work, rest) = sizing(n, total)
+    val (sets, work, rest) = sizing(n, total, fixedRest)
     return ReadySeconds + n * sets * (work + rest) - rest
 }
 
 /** Sizes the sets so that the whole session, with the start countdown, takes about [total] seconds. */
-private fun sized(picked: List<Exercise>, total: Int): List<Block> {
+private fun sized(picked: List<Exercise>, total: Int, fixedRest: Int? = null): List<Block> {
     if (picked.isEmpty()) return emptyList()
-    val (sets, work, rest) = sizing(picked.size, total)
+    val (sets, work, rest) = sizing(picked.size, total, fixedRest)
     return picked.map {
         val repSeconds = it.frames.toFloat() / it.fps
         Block(it, it.area, sets, work, rest, (work / repSeconds).roundToInt().coerceIn(3, 30), it.isStretch)

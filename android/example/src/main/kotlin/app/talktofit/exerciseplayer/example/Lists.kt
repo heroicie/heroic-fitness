@@ -131,7 +131,7 @@ fun ExerciseList.members(catalog: Map<String, Exercise>) = ids.mapNotNull { cata
  * to see what is in it and set its own time and number.
  */
 @Composable
-fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: Int, onBuild: (Session, Boolean) -> Unit) {
+fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: Int, rest: Int?, onBuild: (Session, Boolean) -> Unit) {
     Lists.version.intValue
     val catalog = remember(all) { all.associateBy { it.id } }
     var open by remember { mutableStateOf<String?>(null) }
@@ -145,7 +145,7 @@ fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: 
         val members = l.members(catalog)
         val m = l.minutes ?: minutes
         val c = l.count ?: count
-        val whole = remember(members, m) { planList(members, null, m * 60) }
+        val whole = remember(members, m, rest) { planList(members, null, m * 60, rest) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clip(Rounded).clickable { open = if (open == l.name) null else l.name }.padding(vertical = 6.dp)) {
                 Text((if (open == l.name) "▾ " else "▸ ") + l.name, color = Ink, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -156,7 +156,7 @@ fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: 
             }
             if (members.size > c) Pill("Random $c", false, color = Good) {
                 prefs.edit().putString("list", l.name).apply()
-                onBuild(Session(l.name, planList(members, c, m * 60)), true)
+                onBuild(Session(l.name, planList(members, c, m * 60, rest)), true)
             }
             if (members.isNotEmpty()) Pill("All ${members.size} · ${steps(whole).sumOf { it.seconds } / 60} min", members.size <= c, color = Good) {
                 prefs.edit().remove("list").apply()
@@ -170,7 +170,7 @@ fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: 
                     val most = members.size.coerceAtMost(MaxCount)
                     Stepper("Random", c.coerceAtMost(most), 1..most, "${c.coerceAtMost(most)}") { Lists.setPlan(l.name, m, it) }
                 }
-                FitNote(c.coerceAtMost(members.size), m)
+                FitNote(c.coerceAtMost(members.size), m, rest)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val own = l.minutes != null || l.count != null
                     Text(if (own) "This list's own time and number" else "Following the planner", Modifier.weight(1f), Quiet, fontSize = 12.sp)

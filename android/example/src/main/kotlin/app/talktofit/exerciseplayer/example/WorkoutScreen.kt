@@ -104,7 +104,10 @@ fun WorkoutPreview(
                         Text(b.exercise.name, color = Ink, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(b.exercise.kitLabel, color = Quiet, fontSize = 12.sp, maxLines = 1)
                     }
-                    Text(if (b.hold) "${b.sets} × ${b.work}s" else "${b.sets} × ${b.reps}", color = Quiet, fontSize = 14.sp)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(if (b.hold) "${b.sets} × ${b.work}s" else "${b.sets} × ${b.reps}", color = Quiet, fontSize = 14.sp)
+                        Text("${b.rest}s rest", color = Quiet, fontSize = 12.sp)
+                    }
                 }
             }
         }

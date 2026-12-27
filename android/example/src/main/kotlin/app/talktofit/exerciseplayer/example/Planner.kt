@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.width
 /** The planner's workout length in minutes, kept under "minutes". */
 fun planMinutes(prefs: SharedPreferences) = prefs.getInt("minutes", SessionSeconds / 60).coerceIn(MinMinutes, MaxMinutes)
 
+/** A fixed rest between sets in seconds, kept under "rest", or null to work it out. */
+fun planRest(prefs: SharedPreferences): Int? = prefs.getInt("rest", 0).takeIf { it >= MinRest }?.coerceAtMost(MaxRest)
+
 /** How many exercises: one number for area workouts and lists, another for mobility. */
 fun planCount(prefs: SharedPreferences, mobility: Boolean) =
     (if (mobility) prefs.getInt("mobilityCount", MobilityExercises) else prefs.getInt("count", FocusExercises)).coerceIn(1, MaxCount)
@@ -45,14 +48,14 @@ fun buildSession(all: List<Exercise>, favourites: Set<String>, prefs: SharedPref
         val list = Lists[name]
         val members = list?.members(all.associateBy { it.id }).orEmpty()
         if (list != null && members.isNotEmpty()) {
-            return Session(name, planList(members, list.count ?: planCount(prefs, false), (list.minutes ?: planMinutes(prefs)) * 60))
+            return Session(name, planList(members, list.count ?: planCount(prefs, false), (list.minutes ?: planMinutes(prefs)) * 60, planRest(prefs)))
         }
     }
     val total = planMinutes(prefs) * 60
-    if (prefs.getBoolean("mobility", false)) return Session("Mobility", planMobility(all, favourites, planCount(prefs, true), total))
+    if (prefs.getBoolean("mobility", false)) return Session("Mobility", planMobility(all, favourites, planCount(prefs, true), total, planRest(prefs)))
     val areas = loadAreas(prefs)
     if (areas.isEmpty()) return null
-    val blocks = planFocus(all, favourites, areas.toSet(), Owned.load(prefs), planCount(prefs, false), total)
+    val blocks = planFocus(all, favourites, areas.toSet(), Owned.load(prefs), planCount(prefs, false), total, planRest(prefs))
     return if (blocks.isEmpty()) null else Session(areas.joinToString(" + ") { it.title }, blocks)
 }
 
@@ -67,6 +70,7 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
     var minutes by remember { mutableIntStateOf(planMinutes(prefs)) }
     var count by remember { mutableIntStateOf(planCount(prefs, false)) }
     var mobilityCount by remember { mutableIntStateOf(planCount(prefs, true)) }
+    var rest by remember { mutableStateOf(planRest(prefs)) }
     val catalog = remember(all) { all.associateBy { it.id } }
     val strength = all.filter { !it.isStretch }
     val stretches = all.filter { it.isStretch }
@@ -91,7 +95,13 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
             if (mobility) mobilityCount = it else count = it
             prefs.edit().putInt(if (mobility) "mobilityCount" else "count", it).apply()
         }
-        FitNote(n, minutes)
+        // The first step is Auto; the rest are 5 to 90 seconds.
+        val restStep = (rest ?: 0) / 5
+        Stepper("Rest", restStep, 0..MaxRest / 5, rest?.let { "${it}s" } ?: "Auto") {
+            rest = (it * 5).takeIf { s -> s >= MinRest }
+            prefs.edit().putInt("rest", rest ?: 0).apply()
+        }
+        FitNote(n, minutes, rest)
         if (!mobility) {
             Text("Equipment I have", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             HaveEditor(owned, prefs) { owned = it }
@@ -109,7 +119,7 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
             prefs.edit().remove("list").apply()
             buildSession(all, favourites, prefs)?.let { onBuild(it, true) }
         }
-        MyLists(all, prefs, minutes, count, onBuild)
+        MyLists(all, prefs, minutes, count, rest, onBuild)
         if (saved.isNotEmpty()) {
             Text("Saved workouts", Modifier.padding(top = 8.dp), Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             for (s in saved.sortedBy { it.name.lowercase() }) {
@@ -138,8 +148,8 @@ fun Done.session(catalog: Map<String, Exercise>) = Session(title, blocksFrom(blo
 
 /** Says when [n] exercises cannot keep to [minutes]: few cannot fill a long time without long waits, many need more than a short one. */
 @Composable
-fun FitNote(n: Int, minutes: Int) {
-    val real = (estimateSeconds(n, minutes * 60) + 30) / 60
+fun FitNote(n: Int, minutes: Int, rest: Int? = null) {
+    val real = (estimateSeconds(n, minutes * 60, rest) + 30) / 60
     val things = if (n == 1) "1 exercise" else "$n exercises"
     when {
         real < minutes - 1 -> Text("$things ${if (n == 1) "fills" else "fill"} about $real min. Add exercises to use the whole $minutes.", color = Accent, fontSize = 13.sp)
