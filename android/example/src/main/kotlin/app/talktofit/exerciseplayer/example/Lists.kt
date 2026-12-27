@@ -27,8 +27,11 @@ import app.talktofit.exerciseplayer.Exercise
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A named list of exercises the user put together, in the order they were added. */
-data class ExerciseList(val name: String, val ids: List<String>)
+/**
+ * A named list of exercises the user put together, in the order they were added. Its own workout
+ * [minutes] and [count] for Random, when set; null follows the planner.
+ */
+data class ExerciseList(val name: String, val ids: List<String>, val minutes: Int? = null, val count: Int? = null)
 
 /**
  * The user's lists, kept as JSON under "lists". An exercise can be in any number of them.
@@ -48,7 +51,11 @@ object Lists {
             val a = JSONArray(prefs.getString("lists", "[]"))
             (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
                 val ids = o.getJSONArray("ids")
-                ExerciseList(o.getString("name"), (0 until ids.length()).map { ids.getString(it) })
+                fun int(key: String) = if (o.has(key)) o.getInt(key) else null
+                ExerciseList(
+                    o.getString("name"), (0 until ids.length()).map { ids.getString(it) },
+                    int("minutes")?.coerceIn(MinMinutes, MaxMinutes), int("count")?.coerceIn(1, MaxCount),
+                )
             }
         }.getOrDefault(emptyList())
         version.intValue++
@@ -68,9 +75,19 @@ object Lists {
 
     fun delete(name: String) = save(all.filter { it.name != name })
 
+    /** The list's own time and number of exercises; null for both follows the planner again. */
+    fun setPlan(name: String, minutes: Int?, count: Int?) = save(all.map { if (it.name == name) it.copy(minutes = minutes, count = count) else it })
+
     private fun save(lists: List<ExerciseList>) {
         all = lists
-        val json = JSONArray(lists.map { JSONObject().put("name", it.name).put("ids", JSONArray(it.ids)) })
+        val json = JSONArray(
+            lists.map { l ->
+                JSONObject().put("name", l.name).put("ids", JSONArray(l.ids)).apply {
+                    l.minutes?.let { put("minutes", it) }
+                    l.count?.let { put("count", it) }
+                }
+            },
+        )
         prefs?.edit()?.putString("lists", json.toString())?.apply()
         version.intValue++
     }
@@ -109,8 +126,9 @@ fun ListRow(e: Exercise) {
 fun ExerciseList.members(catalog: Map<String, Exercise>) = ids.mapNotNull { catalog[it] }
 
 /**
- * In the planner: start a workout from a list in the chosen [minutes], either [count] of it at
- * random or all of it. Tap a list's name to see what is in it.
+ * In the planner: start a workout from a list, either some of it at random or all of it, in the
+ * list's own time and number when set, else the planner's [minutes] and [count]. Tap a list's name
+ * to see what is in it and set its own time and number.
  */
 @Composable
 fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: Int, onBuild: (Session, Boolean) -> Unit) {
@@ -125,7 +143,9 @@ fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: 
     }
     for (l in Lists.all.sortedBy { it.name.lowercase() }) {
         val members = l.members(catalog)
-        val whole = remember(members, minutes) { planList(members, null, minutes * 60) }
+        val m = l.minutes ?: minutes
+        val c = l.count ?: count
+        val whole = remember(members, m) { planList(members, null, m * 60) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clip(Rounded).clickable { open = if (open == l.name) null else l.name }.padding(vertical = 6.dp)) {
                 Text((if (open == l.name) "▾ " else "▸ ") + l.name, color = Ink, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -134,16 +154,29 @@ fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: 
                     color = Quiet, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (members.size > count) Pill("Random $count", false, color = Good) {
+            if (members.size > c) Pill("Random $c", false, color = Good) {
                 prefs.edit().putString("list", l.name).apply()
-                onBuild(Session(l.name, planList(members, count, minutes * 60)), true)
+                onBuild(Session(l.name, planList(members, c, m * 60)), true)
             }
-            if (members.isNotEmpty()) Pill("All ${members.size} · ${steps(whole).sumOf { it.seconds } / 60} min", members.size <= count, color = Good) {
+            if (members.isNotEmpty()) Pill("All ${members.size} · ${steps(whole).sumOf { it.seconds } / 60} min", members.size <= c, color = Good) {
                 prefs.edit().remove("list").apply()
                 onBuild(Session(l.name, whole), false)
             }
         }
         if (open == l.name) {
+            Column(Modifier.padding(start = 16.dp), Arrangement.spacedBy(4.dp)) {
+                Stepper("Time", m, MinMinutes..MaxMinutes, "$m min") { Lists.setPlan(l.name, it, c) }
+                if (members.size > 1) {
+                    val most = members.size.coerceAtMost(MaxCount)
+                    Stepper("Random", c.coerceAtMost(most), 1..most, "${c.coerceAtMost(most)}") { Lists.setPlan(l.name, m, it) }
+                }
+                FitNote(c.coerceAtMost(members.size), m)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val own = l.minutes != null || l.count != null
+                    Text(if (own) "This list's own time and number" else "Following the planner", Modifier.weight(1f), Quiet, fontSize = 12.sp)
+                    if (own) Pill("Use planner's", false) { Lists.setPlan(l.name, null, null) }
+                }
+            }
             for (e in members) Row(Modifier.fillMaxWidth().padding(start = 16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 Text(e.name, Modifier.weight(1f), Ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Pill("✕", false, label = "Remove ${e.name} from ${l.name}") { Lists.toggle(l.name, e.id) }

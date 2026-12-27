@@ -42,8 +42,11 @@ fun planCount(prefs: SharedPreferences, mobility: Boolean) =
 fun buildSession(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferences): Session? {
     // Random from one of the user's lists, when that was the last choice.
     prefs.getString("list", null)?.let { name ->
-        val members = Lists[name]?.members(all.associateBy { it.id }).orEmpty()
-        if (members.isNotEmpty()) return Session(name, planList(members, planCount(prefs, false), planMinutes(prefs) * 60))
+        val list = Lists[name]
+        val members = list?.members(all.associateBy { it.id }).orEmpty()
+        if (list != null && members.isNotEmpty()) {
+            return Session(name, planList(members, list.count ?: planCount(prefs, false), (list.minutes ?: planMinutes(prefs)) * 60))
+        }
     }
     val total = planMinutes(prefs) * 60
     if (prefs.getBoolean("mobility", false)) return Session("Mobility", planMobility(all, favourites, planCount(prefs, true), total))
@@ -88,13 +91,7 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
             if (mobility) mobilityCount = it else count = it
             prefs.edit().putInt(if (mobility) "mobilityCount" else "count", it).apply()
         }
-        // Few exercises cannot fill a long time without long waits, and many need more than a short one.
-        val real = (estimateSeconds(n, minutes * 60) + 30) / 60
-        val things = if (n == 1) "1 exercise" else "$n exercises"
-        when {
-            real < minutes - 1 -> Text("$things ${if (n == 1) "fills" else "fill"} about $real min. Add exercises to use the whole $minutes.", color = Accent, fontSize = 13.sp)
-            real > minutes + 1 -> Text("$things ${if (n == 1) "needs" else "need"} about $real min. Fewer exercises keep to $minutes.", color = Accent, fontSize = 13.sp)
-        }
+        FitNote(n, minutes)
         if (!mobility) {
             Text("Equipment I have", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             HaveEditor(owned, prefs) { owned = it }
@@ -139,9 +136,20 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
 fun Saved.session(catalog: Map<String, Exercise>) = Session(name, blocksFrom(blocks, catalog))
 fun Done.session(catalog: Map<String, Exercise>) = Session(title, blocksFrom(blocks, catalog))
 
+/** Says when [n] exercises cannot keep to [minutes]: few cannot fill a long time without long waits, many need more than a short one. */
+@Composable
+fun FitNote(n: Int, minutes: Int) {
+    val real = (estimateSeconds(n, minutes * 60) + 30) / 60
+    val things = if (n == 1) "1 exercise" else "$n exercises"
+    when {
+        real < minutes - 1 -> Text("$things ${if (n == 1) "fills" else "fill"} about $real min. Add exercises to use the whole $minutes.", color = Accent, fontSize = 13.sp)
+        real > minutes + 1 -> Text("$things ${if (n == 1) "needs" else "need"} about $real min. Fewer exercises keep to $minutes.", color = Accent, fontSize = 13.sp)
+    }
+}
+
 /** A number to choose with a slider, or a step at a time with − and +. */
 @Composable
-private fun Stepper(title: String, value: Int, range: IntRange, text: String, onChange: (Int) -> Unit) {
+fun Stepper(title: String, value: Int, range: IntRange, text: String, onChange: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
         Text(title, Modifier.width(84.dp), Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Pill("−", false, label = "Less: $title") { onChange((value - 1).coerceIn(range)) }
