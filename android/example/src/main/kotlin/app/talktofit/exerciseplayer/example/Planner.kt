@@ -23,18 +23,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talktofit.exerciseplayer.Exercise
+import kotlin.math.roundToInt
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.foundation.layout.width
+
+/** The planner's workout length in minutes, kept under "minutes". */
+fun planMinutes(prefs: SharedPreferences) = prefs.getInt("minutes", SessionSeconds / 60).coerceIn(MinMinutes, MaxMinutes)
+
+/** How many exercises: one number for area workouts and lists, another for mobility. */
+fun planCount(prefs: SharedPreferences, mobility: Boolean) =
+    (if (mobility) prefs.getInt("mobilityCount", MobilityExercises) else prefs.getInt("count", FocusExercises)).coerceIn(1, MaxCount)
 
 /** A new session from what the planner last saved: areas or mobility, and the equipment at hand. */
 fun buildSession(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferences): Session? {
     // Random from one of the user's lists, when that was the last choice.
     prefs.getString("list", null)?.let { name ->
         val members = Lists[name]?.members(all.associateBy { it.id }).orEmpty()
-        if (members.isNotEmpty()) return Session(name, planList(members, FocusExercises))
+        if (members.isNotEmpty()) return Session(name, planList(members, planCount(prefs, false), planMinutes(prefs) * 60))
     }
-    if (prefs.getBoolean("mobility", false)) return Session("Mobility", planMobility(all, favourites))
+    val total = planMinutes(prefs) * 60
+    if (prefs.getBoolean("mobility", false)) return Session("Mobility", planMobility(all, favourites, planCount(prefs, true), total))
     val areas = loadAreas(prefs)
     if (areas.isEmpty()) return null
-    val blocks = planFocus(all, favourites, areas.toSet(), Owned.load(prefs))
+    val blocks = planFocus(all, favourites, areas.toSet(), Owned.load(prefs), planCount(prefs, false), total)
     return if (blocks.isEmpty()) null else Session(areas.joinToString(" + ") { it.title }, blocks)
 }
 
@@ -46,6 +61,9 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
     var mobility by remember { mutableStateOf(prefs.getBoolean("mobility", false)) }
     var owned by remember { mutableStateOf(Owned.load(prefs)) }
     var saved by remember { mutableStateOf(store.saved()) }
+    var minutes by remember { mutableIntStateOf(planMinutes(prefs)) }
+    var count by remember { mutableIntStateOf(planCount(prefs, false)) }
+    var mobilityCount by remember { mutableIntStateOf(planCount(prefs, true)) }
     val catalog = remember(all) { all.associateBy { it.id } }
     val strength = all.filter { !it.isStretch }
     val stretches = all.filter { it.isStretch }
@@ -64,13 +82,26 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
             }
             AreaChip("Mobility", stretches.count { it.id in favourites }, stretches.size, mobility, Calm) { setMobility(!mobility) }
         }
+        Stepper("Time", minutes, MinMinutes..MaxMinutes, "$minutes min") { minutes = it; prefs.edit().putInt("minutes", it).apply() }
+        val n = if (mobility) mobilityCount else count
+        Stepper("Exercises", n, 1..MaxCount, "$n") {
+            if (mobility) mobilityCount = it else count = it
+            prefs.edit().putInt(if (mobility) "mobilityCount" else "count", it).apply()
+        }
+        // Few exercises cannot fill a long time without long waits, and many need more than a short one.
+        val real = (estimateSeconds(n, minutes * 60) + 30) / 60
+        val things = if (n == 1) "1 exercise" else "$n exercises"
+        when {
+            real < minutes - 1 -> Text("$things ${if (n == 1) "fills" else "fill"} about $real min. Add exercises to use the whole $minutes.", color = Accent, fontSize = 13.sp)
+            real > minutes + 1 -> Text("$things ${if (n == 1) "needs" else "need"} about $real min. Fewer exercises keep to $minutes.", color = Accent, fontSize = 13.sp)
+        }
         if (!mobility) {
             Text("Equipment I have", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             HaveEditor(owned, prefs) { owned = it }
             val fit = strength.count { it.area in focus && owned.allows(it) }
             Text("Bodyweight always counts. ${if (focus.isEmpty()) "" else "$fit exercises fit."}", color = Quiet, fontSize = 13.sp)
         } else {
-            Text("$MobilityExercises stretches and mobility drills, held for time, your favourites first.", color = Quiet, fontSize = 13.sp)
+            Text("$mobilityCount stretches and mobility drills, held for time, your favourites first.", color = Quiet, fontSize = 13.sp)
         }
         val label = when {
             mobility -> "Build mobility workout"
@@ -81,7 +112,7 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
             prefs.edit().remove("list").apply()
             buildSession(all, favourites, prefs)?.let { onBuild(it, true) }
         }
-        MyLists(all, prefs, onBuild)
+        MyLists(all, prefs, minutes, count, onBuild)
         if (saved.isNotEmpty()) {
             Text("Saved workouts", Modifier.padding(top = 8.dp), Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             for (s in saved.sortedBy { it.name.lowercase() }) {
@@ -107,3 +138,22 @@ fun Planner(all: List<Exercise>, favourites: Set<String>, prefs: SharedPreferenc
 /** Blocks of a saved or finished workout. */
 fun Saved.session(catalog: Map<String, Exercise>) = Session(name, blocksFrom(blocks, catalog))
 fun Done.session(catalog: Map<String, Exercise>) = Session(title, blocksFrom(blocks, catalog))
+
+/** A number to choose with a slider, or a step at a time with − and +. */
+@Composable
+private fun Stepper(title: String, value: Int, range: IntRange, text: String, onChange: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+        Text(title, Modifier.width(84.dp), Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Pill("−", false, label = "Less: $title") { onChange((value - 1).coerceIn(range)) }
+        Slider(
+            value.toFloat(), { onChange(it.roundToInt().coerceIn(range)) }, Modifier.weight(1f),
+            valueRange = range.first.toFloat()..range.last.toFloat(), steps = range.last - range.first - 1,
+            colors = SliderDefaults.colors(
+                thumbColor = Good, activeTrackColor = Good, inactiveTrackColor = Line,
+                activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent,
+            ),
+        )
+        Pill("+", false, label = "More: $title") { onChange((value + 1).coerceIn(range)) }
+        Text(text, Modifier.width(60.dp), Ink, fontSize = 15.sp, textAlign = TextAlign.End)
+    }
+}

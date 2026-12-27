@@ -102,17 +102,19 @@ fun planFocus(
 const val MobilityExercises = 10
 
 /** Stretches and mobility drills for the whole body, held for time rather than counted. */
-fun planMobility(all: List<Exercise>, favourites: Set<String>, total: Int = SessionSeconds, random: Random = Random): List<Block> {
+fun planMobility(
+    all: List<Exercise>, favourites: Set<String>, count: Int = MobilityExercises, total: Int = SessionSeconds, random: Random = Random,
+): List<Block> {
     // Range of motion tests are for checking, not for a session.
     val pool = all.filter { it.isStretch && !Regex("\\btest\\b", RegexOption.IGNORE_CASE).containsMatchIn(it.name) }
     fun ordered(list: List<Exercise>) = list.filter { it.id in favourites }.shuffled(random) + list.filter { it.id !in favourites }.shuffled(random)
     // Favourites first, then one area after another, so the whole body gets a turn.
     val byArea = pool.groupBy { it.area }.mapValues { ordered(it.value).toMutableList() }
-    val chosen = ordered(pool).filter { it.id in favourites }.take(MobilityExercises).toMutableList()
+    val chosen = ordered(pool).filter { it.id in favourites }.take(count).toMutableList()
     val areas = byArea.keys.shuffled(random)
-    while (chosen.size < MobilityExercises && byArea.values.any { list -> list.any { it !in chosen } }) {
+    while (chosen.size < count && byArea.values.any { list -> list.any { it !in chosen } }) {
         for (a in areas) {
-            if (chosen.size >= MobilityExercises) break
+            if (chosen.size >= count) break
             byArea.getValue(a).firstOrNull { it !in chosen }?.let { chosen += it }
         }
     }
@@ -148,30 +150,44 @@ private fun pick(all: List<Exercise>, favourites: Set<String>, areas: Set<Area>,
     return sized(picked.sortedBy { order.indexOf(it.area) }, total)
 }
 
-/** Minutes for each exercise when a whole list is done, so a long list takes longer than 20 minutes. */
-const val ListMinutesEach = 3
-
 /**
- * A workout from one of the user's lists: [count] of them at random in 20 minutes, grouped by area,
- * or with no [count] the whole list in its own order: 20 minutes for a short list, else about [ListMinutesEach] each.
+ * A workout from one of the user's lists in [total] seconds: [count] of them at random, grouped by
+ * area, or with no [count] the whole list in its own order.
  */
-fun planList(members: List<Exercise>, count: Int?, random: Random = Random): List<Block> {
-    if (count == null) {
-        val total = if (members.size <= FocusExercises) SessionSeconds else ReadySeconds + members.size * ListMinutesEach * 60
-        return sized(members, total)
-    }
+fun planList(members: List<Exercise>, count: Int?, total: Int = SessionSeconds, random: Random = Random): List<Block> {
+    if (count == null) return sized(members, total)
     val order = Area.entries
-    return sized(members.shuffled(random).take(count).sortedBy { order.indexOf(it.area) }, SessionSeconds)
+    return sized(members.shuffled(random).take(count).sortedBy { order.indexOf(it.area) }, total)
 }
 
-/** Sizes the sets so that the whole session, with the start countdown, takes [total] seconds. */
-private fun sized(picked: List<Exercise>, total: Int): List<Block> {
-    if (picked.isEmpty()) return emptyList()
-    val slot = (total - ReadySeconds) / picked.size
-    val sets = (slot / 60f).roundToInt().coerceIn(2, 8)
+/** The shortest and longest workout the planner offers, in minutes, and the most exercises. */
+const val MinMinutes = 5
+const val MaxMinutes = 60
+const val MaxCount = 15
+/** Rest is kept to this, so few exercises in a long time make a shorter workout instead of long waits. */
+const val MaxRest = 90
+
+/** Sets, and seconds of work and rest a set, for [n] exercises in [total] seconds. */
+private fun sizing(n: Int, total: Int): Triple<Int, Int, Int> {
+    val slot = (total - ReadySeconds) / n
+    val sets = (slot / 60f).roundToInt().coerceIn(1, 12)
     val setTime = slot / sets
     val work = (setTime * 0.7f / 5).roundToInt().times(5).coerceIn(MinWork, MaxWork)
-    val rest = (setTime - work).coerceAtLeast(10)
+    val rest = (setTime - work).coerceIn(10, MaxRest)
+    return Triple(sets, work, rest)
+}
+
+/** How long [n] exercises sized for [total] seconds really take, for the planner to show. */
+fun estimateSeconds(n: Int, total: Int): Int {
+    if (n <= 0) return 0
+    val (sets, work, rest) = sizing(n, total)
+    return ReadySeconds + n * sets * (work + rest) - rest
+}
+
+/** Sizes the sets so that the whole session, with the start countdown, takes about [total] seconds. */
+private fun sized(picked: List<Exercise>, total: Int): List<Block> {
+    if (picked.isEmpty()) return emptyList()
+    val (sets, work, rest) = sizing(picked.size, total)
     return picked.map {
         val repSeconds = it.frames.toFloat() / it.fps
         Block(it, it.area, sets, work, rest, (work / repSeconds).roundToInt().coerceIn(3, 30), it.isStretch)

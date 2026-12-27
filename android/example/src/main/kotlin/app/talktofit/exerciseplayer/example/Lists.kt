@@ -109,11 +109,11 @@ fun ListRow(e: Exercise) {
 fun ExerciseList.members(catalog: Map<String, Exercise>) = ids.mapNotNull { catalog[it] }
 
 /**
- * In the planner: start a workout from a list, either [FocusExercises] at random in 20 minutes or
- * all of it. Tap a list's name to see what is in it.
+ * In the planner: start a workout from a list in the chosen [minutes], either [count] of it at
+ * random or all of it. Tap a list's name to see what is in it.
  */
 @Composable
-fun MyLists(all: List<Exercise>, prefs: SharedPreferences, onBuild: (Session, Boolean) -> Unit) {
+fun MyLists(all: List<Exercise>, prefs: SharedPreferences, minutes: Int, count: Int, onBuild: (Session, Boolean) -> Unit) {
     Lists.version.intValue
     val catalog = remember(all) { all.associateBy { it.id } }
     var open by remember { mutableStateOf<String?>(null) }
@@ -125,7 +125,7 @@ fun MyLists(all: List<Exercise>, prefs: SharedPreferences, onBuild: (Session, Bo
     }
     for (l in Lists.all.sortedBy { it.name.lowercase() }) {
         val members = l.members(catalog)
-        val whole = remember(members) { planList(members, null) }
+        val whole = remember(members, minutes) { planList(members, null, minutes * 60) }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clip(Rounded).clickable { open = if (open == l.name) null else l.name }.padding(vertical = 6.dp)) {
                 Text((if (open == l.name) "▾ " else "▸ ") + l.name, color = Ink, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -134,11 +134,11 @@ fun MyLists(all: List<Exercise>, prefs: SharedPreferences, onBuild: (Session, Bo
                     color = Quiet, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (members.size > FocusExercises) Pill("Random $FocusExercises", false, color = Good) {
+            if (members.size > count) Pill("Random $count", false, color = Good) {
                 prefs.edit().putString("list", l.name).apply()
-                onBuild(Session(l.name, planList(members, FocusExercises)), true)
+                onBuild(Session(l.name, planList(members, count, minutes * 60)), true)
             }
-            if (members.isNotEmpty()) Pill("All ${if (members.size > FocusExercises) "${members.size} " else ""}· ${steps(whole).sumOf { it.seconds } / 60} min", members.size <= FocusExercises, color = Good) {
+            if (members.isNotEmpty()) Pill("All ${members.size} · ${steps(whole).sumOf { it.seconds } / 60} min", members.size <= count, color = Good) {
                 prefs.edit().remove("list").apply()
                 onBuild(Session(l.name, whole), false)
             }
