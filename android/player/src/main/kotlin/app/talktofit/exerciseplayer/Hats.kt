@@ -267,10 +267,11 @@ internal object Hats {
         val cuffTop = 0.035f * m
         val crownTop = top + 0.065f * m
         val around = 64
-        val rings = listOf(
-            cuffBottom to 0.007f * m, cuffBottom + 0.004f * m to 0.013f * m, cuffTop - 0.004f * m to 0.013f * m,
-            cuffTop to 0.011f * m, cuffTop + 0.002f * m to 0.01f * m,
-        )
+        val cuff = 0.013f * m
+        // Enough rings on the cuff to follow the head, so the crest can lie on it.
+        val rings = listOf(cuffBottom to 0.007f * m) +
+            (0..10).map { cuffBottom + 0.004f * m + it / 10f * (cuffTop - cuffBottom - 0.008f * m) to cuff } +
+            listOf(cuffTop to 0.011f * m, cuffTop + 0.002f * m to 0.01f * m)
         fun reach(y: Float, gap: Float, angle: Float) = head.reach(min(y, top - 0.004f * m), angle) + gap
         val steps = 28
         val knit = Grid(rings.size + steps - 1, around)
@@ -297,22 +298,20 @@ internal object Hats {
         val parts = mutableListOf(knit.part(stripes((cuffTop - cuffBottom) / (crownTop - cuffBottom)), 0.95f))
 
         if (crest != null) {
-            // Curved round the front of the cuff, outside the knit at every height it covers.
-            val tall = (cuffTop - cuffBottom) * 0.94f
+            // Lying on the front of the cuff, following its curve both ways, a hair outside the knit.
+            val tall = (cuffTop - cuffBottom) * 0.86f
             val middle = (cuffTop + cuffBottom) / 2
-            fun outside(angle: Float): Float {
-                var most = 0f
-                for (k in 0..8) most = max(most, reach(middle + (k / 8f - 0.5f) * tall, 0.013f * m, angle))
-                return most + 0.002f * m
-            }
-            val span = tall / outside(PI.toFloat() / 2)
+            fun onCuff(y: Float, angle: Float) = reach(y, cuff, angle) + 0.0008f * m
+            val span = tall / onCuff(middle, PI.toFloat() / 2)
             val cols = 16
-            val badge = Grid(1, cols).apply {
-                for (r in 0..1) for (c in 0..cols) {
+            val rows = 10
+            val badge = Grid(rows, cols).apply {
+                for (r in 0..rows) for (c in 0..cols) {
+                    val y = middle + (r.toFloat() / rows - 0.5f) * tall
                     val angle = PI.toFloat() / 2 + span * (0.5f - c.toFloat() / cols)
-                    val out = outside(angle)
+                    val out = onCuff(y, angle)
                     // Pictures run from the top down.
-                    set(r, c, cos(angle) * out, middle + (r - 0.5f) * tall, sin(angle) * out, c.toFloat() / cols, 1f - r)
+                    set(r, c, cos(angle) * out, y, sin(angle) * out, c.toFloat() / cols, 1f - r.toFloat() / rows)
                 }
             }
             parts += badge.part(crest, 0.7f)

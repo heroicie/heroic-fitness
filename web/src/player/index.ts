@@ -589,7 +589,10 @@ function beanie(skin: Skin, crest: THREE.Texture) {
   const crownTop = top + 0.065 * m
   const around = 64
   // Heights of the rings, from the bottom of the cuff to the top, and how far each stands off the head.
-  const rings: [y: number, gap: number][] = [[cuffBottom, 0.007 * m], [cuffBottom + 0.004 * m, 0.013 * m], [cuffTop - 0.004 * m, 0.013 * m], [cuffTop, 0.011 * m], [cuffTop + 0.002 * m, 0.01 * m]]
+  const rings: [y: number, gap: number][] = [[cuffBottom, 0.007 * m]]
+  // Enough rings on the cuff to follow the head, so the crest can lie on it.
+  for (let k = 0; k <= 10; k++) rings.push([cuffBottom + 0.004 * m + (k / 10) * (cuffTop - cuffBottom - 0.008 * m), CUFF * m])
+  rings.push([cuffTop, 0.011 * m], [cuffTop + 0.002 * m, 0.01 * m])
   const reach = (y: number, gap: number, angle: number) => skin.headReach(Math.min(y, top - 0.004 * m), angle) + gap
   const positions: number[] = []
   const uvs: number[] = []
@@ -643,28 +646,27 @@ function beanie(skin: Skin, crest: THREE.Texture) {
   const hat = new THREE.Group()
   hat.add(body)
 
-  // The crest, curved round the front of the cuff, just outside the knit. Square, so as wide as the cuff is tall.
-  const tall = (cuffTop - cuffBottom) * 0.94
+  // The crest lies on the front of the cuff, following its curve both ways, a hair outside the knit.
+  const tall = (cuffTop - cuffBottom) * 0.86
   const middle = (cuffTop + cuffBottom) / 2
-  // Outside the knit at every height it covers, as the cuff bulges more over the brow than higher up.
-  const outside = (angle: number) => {
-    let most = 0
-    for (let k = 0; k <= 8; k++) most = Math.max(most, reach(middle + (k / 8 - 0.5) * tall, 0.013 * m, angle))
-    return most + 0.002 * m
-  }
-  const front = outside(Math.PI / 2)
-  const span = tall / front
+  const onCuff = (y: number, angle: number) => reach(y, CUFF * m, angle) + 0.0008 * m
+  const span = tall / onCuff(middle, Math.PI / 2)
   const badge: number[] = []
   const badgeUv: number[] = []
   const badgeIndex: number[] = []
   const cols = 16
-  for (let r = 0; r <= 1; r++) {
+  const rows = 10
+  for (let r = 0; r <= rows; r++) {
+    const y = middle + (r / rows - 0.5) * tall
     for (let c = 0; c <= cols; c++) {
       const angle = Math.PI / 2 + span * (0.5 - c / cols)
-      const out = outside(angle)
-      badge.push(Math.cos(angle) * out, middle + (r - 0.5) * tall, Math.sin(angle) * out)
-      badgeUv.push(c / cols, r)
-      if (r === 0 && c < cols) badgeIndex.push(c, c + cols + 1, c + 1, c + 1, c + cols + 1, c + cols + 2)
+      const out = onCuff(y, angle)
+      badge.push(Math.cos(angle) * out, y, Math.sin(angle) * out)
+      badgeUv.push(c / cols, r / rows)
+      if (r < rows && c < cols) {
+        const k = r * (cols + 1) + c
+        badgeIndex.push(k, k + cols + 1, k + 1, k + 1, k + cols + 1, k + cols + 2)
+      }
     }
   }
   const patch = new THREE.BufferGeometry()
@@ -682,6 +684,8 @@ function beanie(skin: Skin, crest: THREE.Texture) {
   return hat
 }
 
+/** How far the cuff stands off the head, on a head 17 cm wide. */
+const CUFF = 0.013
 const ORANGE = '#f26f21'
 const BLACK = '#17181b'
 const GREY = '#8a8d92'
