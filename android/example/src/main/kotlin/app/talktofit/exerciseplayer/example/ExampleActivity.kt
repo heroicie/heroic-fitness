@@ -35,6 +35,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -66,7 +67,7 @@ class ExampleActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LIST, PLAN, PREVIEW, RUN, REMOTE, HISTORY, KIT }
+private enum class Screen { LIST, PLAN, PREVIEW, RUN, REMOTE, HISTORY, KIT, GOAL }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,6 +80,9 @@ private fun Example(library: ExerciseLibrary) {
     val store = remember { Store(prefs) }
     // Edits that the app now ships as its own values stop being edits.
     LaunchedEffect(exercises) { if (exercises.isNotEmpty()) Overrides.tidy(exercises) }
+    // Keeps the weekly goal's daily check set, and redraws the week when coming back to the list.
+    LaunchedEffect(Unit) { Reminders.schedule(context) }
+    var goalTick by remember { mutableIntStateOf(0) }
     val edits by Overrides.version
     val favourites = remember { mutableStateListOf<String>().apply { addAll(prefs.getStringSet("ids", emptySet()).orEmpty()) } }
     fun toggle(id: String) {
@@ -118,6 +122,7 @@ private fun Example(library: ExerciseLibrary) {
         when {
             screen == Screen.REMOTE -> RemoteScreen(exercises, favourites.toSet(), sex, store) { screen = Screen.LIST }
             screen == Screen.KIT -> MyKitScreen(exercises, prefs, onShowCanDo = { onlyCanDo = true; screen = Screen.LIST }) { screen = Screen.LIST }
+            screen == Screen.GOAL -> GoalScreen(prefs, store, onChange = { goalTick++ }) { goalTick++; screen = Screen.LIST }
             screen == Screen.HISTORY -> HistoryScreen(exercises, store, onRepeat = { show(it.copy(id = java.util.UUID.randomUUID().toString()), false) }) { screen = Screen.LIST }
             screen == Screen.RUN && current != null -> WorkoutScreen(current, library, sex, onDone = { store.finish(current) }) {
                 screen = Screen.LIST; session = null
@@ -160,6 +165,8 @@ private fun Example(library: ExerciseLibrary) {
                         Pill("History", false) { screen = Screen.HISTORY }
                         Pill("My kit", false) { screen = Screen.KIT }
                     }
+                    LaunchedEffect(screen, session) { goalTick++; Reminders.settle(context) }
+                    GoalStrip(prefs, store, goalTick) { screen = Screen.GOAL }
                 }
                 LazyColumn(Modifier.padding(horizontal = 8.dp), list) {
                     item(key = "filters") {

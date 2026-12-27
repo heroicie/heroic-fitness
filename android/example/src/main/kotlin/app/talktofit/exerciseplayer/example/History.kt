@@ -56,11 +56,11 @@ fun HistoryScreen(all: List<Exercise>, store: Store, onRepeat: (Session) -> Unit
                     Column(Modifier.fillMaxWidth().panelBox().padding(14.dp), Arrangement.spacedBy(4.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(d.title, Modifier.weight(1f), Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                            Text("${time.format(Date(d.at))} · ${d.seconds / 60} min", color = Quiet, fontSize = 13.sp)
+                            Text(if (d.blocks.length() == 0) "logged" else "${time.format(Date(d.at))} · ${d.seconds / 60} min", color = Quiet, fontSize = 13.sp)
                         }
-                        Text(d.names.joinToString(", "), color = Quiet, fontSize = 13.sp)
+                        if (d.names.isNotEmpty()) Text(d.names.joinToString(", "), color = Quiet, fontSize = 13.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Pill("Repeat", false) { d.session(catalog).takeIf { it.blocks.isNotEmpty() }?.let(onRepeat) }
+                            if (d.blocks.length() > 0) Pill("Repeat", false) { d.session(catalog).takeIf { it.blocks.isNotEmpty() }?.let(onRepeat) }
                             Pill("Delete", false) { store.forget(d.id); history = store.history() }
                         }
                     }

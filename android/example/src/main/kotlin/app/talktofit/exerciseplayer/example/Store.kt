@@ -59,6 +59,12 @@ class Store(private val prefs: SharedPreferences) {
         write("history", (listOf(done) + old).take(500).map { it.json() })
     }
 
+    /** A workout done outside the app, or one the phone did not see finish, counted for the weekly goal. */
+    fun log(title: String, at: Long) {
+        val done = Done(UUID.randomUUID().toString(), title, at, 0, emptyList(), JSONArray())
+        write("history", (listOf(done) + history()).sortedByDescending { it.at }.take(500).map { it.json() })
+    }
+
     fun forget(id: String) = write("history", history().filter { it.id != id }.map { it.json() })
 
     private fun Saved.json() = JSONObject().put("name", name).put("blocks", blocks).put("created", created)
