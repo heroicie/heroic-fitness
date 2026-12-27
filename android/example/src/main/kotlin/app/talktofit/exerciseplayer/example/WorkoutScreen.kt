@@ -104,7 +104,10 @@ fun WorkoutPreview(
                 }
             }
         }
-        if (editing) Text("Tap an exercise to change it. Save keeps the changes.", color = Quiet, fontSize = 13.sp)
+        if (editing) {
+            WorkoutRest(blocks) { change(it) }
+            Text("Tap an exercise to change it. Save keeps the changes.", color = Quiet, fontSize = 13.sp)
+        }
         LazyColumn(Modifier.weight(1f)) {
             itemsIndexed(blocks) { i, b ->
                 Row(
@@ -118,10 +121,10 @@ fun WorkoutPreview(
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (b.hold) "${b.sets} × ${b.work}s" else "${b.sets} × ${b.reps}", color = Quiet, fontSize = 14.sp)
-                        Text("${b.rest}s rest", color = Quiet, fontSize = 12.sp)
+                        Text("${b.rest}s rest${if (b.ownRest) " ✎" else ""}", color = Quiet, fontSize = 12.sp)
                     }
                 }
-                if (editing && open == i) BlockEditor(b, i, blocks.size, onChange = { change(blocks.toMutableList().apply { set(i, it) }) }, onMove = { by ->
+                if (editing && open == i) BlockEditor(b, i, blocks.size, workoutRest(blocks), onChange = { change(blocks.toMutableList().apply { set(i, it) }) }, onMove = { by ->
                     change(blocks.toMutableList().apply { add(i + by, removeAt(i)) }); open = i + by
                 }) { change(blocks.toMutableList().apply { removeAt(i) }); open = null }
             }
@@ -129,7 +132,7 @@ fun WorkoutPreview(
                 AddExercise(all, blocks.map { it.exercise.id }.toSet()) { e ->
                     val like = blocks.lastOrNull { it.hold == e.isStretch } ?: blocks.lastOrNull()
                     val work = like?.work ?: 40
-                    change(blocks + Block(e, e.area, like?.sets ?: 3, work, like?.rest ?: 20, repsFor(e, work), e.isStretch))
+                    change(blocks + Block(e, e.area, like?.sets ?: 3, work, workoutRest(blocks), repsFor(e, work), e.isStretch))
                 }
             }
         }

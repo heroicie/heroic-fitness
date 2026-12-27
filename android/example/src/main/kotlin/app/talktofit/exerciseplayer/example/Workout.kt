@@ -57,8 +57,18 @@ val Exercise.autoArea: Area
         return Area.entries.firstOrNull { main in it.muscles } ?: Area.CORE
     }
 
-/** One exercise of the session: [sets] times [work] seconds, with [rest] seconds after each, aiming at [reps] a set. */
-data class Block(val exercise: Exercise, val area: Area, val sets: Int, val work: Int, val rest: Int, val reps: Int, val hold: Boolean = false)
+/**
+ * One exercise of the session: [sets] times [work] seconds, with [rest] seconds after each, aiming at [reps] a set.
+ * [ownRest] when the user set this exercise's rest, so a change to the whole workout's rest leaves it alone.
+ */
+data class Block(
+    val exercise: Exercise, val area: Area, val sets: Int, val work: Int, val rest: Int, val reps: Int, val hold: Boolean = false,
+    val ownRest: Boolean = false,
+)
+
+/** The rest the exercises without their own share: the most common one. */
+fun workoutRest(blocks: List<Block>): Int =
+    (blocks.filter { !it.ownRest }.ifEmpty { blocks }).groupingBy { it.rest }.eachCount().maxByOrNull { it.value }?.key ?: 20
 
 const val SessionSeconds = 20 * 60
 const val ReadySeconds = 10

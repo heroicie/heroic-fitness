@@ -10,7 +10,7 @@ import java.util.UUID
 data class Session(val title: String, val blocks: List<Block>, val id: String = UUID.randomUUID().toString())
 
 fun List<Block>.json() = JSONArray(map {
-    JSONObject().put("id", it.exercise.id).put("sets", it.sets).put("work", it.work).put("rest", it.rest).put("reps", it.reps).put("hold", it.hold)
+    JSONObject().put("id", it.exercise.id).put("sets", it.sets).put("work", it.work).put("rest", it.rest).put("reps", it.reps).put("hold", it.hold).apply { if (it.ownRest) put("ownRest", true) }
 })
 
 /** Blocks back from JSON. Exercises that are no longer in the catalog are left out. */
@@ -19,7 +19,7 @@ fun blocksFrom(list: JSONArray, catalog: Map<String, Exercise>): List<Block> = (
     val e = catalog[b.getString("id")] ?: return@mapNotNull null
     Block(
         e, e.area, b.getInt("sets").coerceIn(1, 12), b.getInt("work").coerceIn(5, 300), b.getInt("rest").coerceIn(0, 300),
-        b.getInt("reps").coerceIn(1, 100), b.optBoolean("hold", e.isStretch),
+        b.getInt("reps").coerceIn(1, 100), b.optBoolean("hold", e.isStretch), b.optBoolean("ownRest"),
     )
 }
 

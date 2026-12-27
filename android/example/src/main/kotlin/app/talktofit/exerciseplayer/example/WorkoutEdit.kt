@@ -23,15 +23,33 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.talktofit.exerciseplayer.Exercise
 
+/** The rest for the whole workout. Exercises given their own rest keep it. */
+@Composable
+fun WorkoutRest(blocks: List<Block>, onChange: (List<Block>) -> Unit) {
+    val rest = workoutRest(blocks)
+    val own = blocks.count { it.ownRest }
+    fun set(r: Int) = onChange(blocks.map { if (it.ownRest) it else it.copy(rest = r) })
+    Column(Modifier.fillMaxWidth().panelBox().padding(12.dp), Arrangement.spacedBy(4.dp)) {
+        Count("Rest", "${rest}s after each set", { set((rest - 5).coerceAtLeast(0)) }) { set((rest + 5).coerceAtMost(300)) }
+        Text(
+            if (own == 0) "For every exercise. Change one exercise's rest to give it its own."
+            else "For every exercise but ${if (own == 1) "1 with its own" else "$own with their own"}.",
+            color = Quiet, fontSize = 12.sp,
+        )
+    }
+}
+
 /** Sets, work and rest of one exercise of a workout, and moving or removing it. Reps follow the work time. */
 @Composable
-fun BlockEditor(b: Block, index: Int, size: Int, onChange: (Block) -> Unit, onMove: (Int) -> Unit, onRemove: () -> Unit) {
+fun BlockEditor(b: Block, index: Int, size: Int, workout: Int, onChange: (Block) -> Unit, onMove: (Int) -> Unit, onRemove: () -> Unit) {
     fun work(w: Int) = b.copy(work = w, reps = repsFor(b.exercise, w))
     Column(Modifier.fillMaxWidth().panelBox().padding(12.dp), Arrangement.spacedBy(6.dp)) {
         Count("Sets", "${b.sets}", { onChange(b.copy(sets = (b.sets - 1).coerceAtLeast(1))) }) { onChange(b.copy(sets = (b.sets + 1).coerceAtMost(12))) }
         Count(if (b.hold) "Hold" else "Work", if (b.hold) "${b.work}s" else "${b.work}s · ${b.reps} reps",
             { onChange(work((b.work - 5).coerceAtLeast(5))) }) { onChange(work((b.work + 5).coerceAtMost(300))) }
-        Count("Rest", "${b.rest}s", { onChange(b.copy(rest = (b.rest - 5).coerceAtLeast(0))) }) { onChange(b.copy(rest = (b.rest + 5).coerceAtMost(300))) }
+        Count("Rest", if (b.ownRest) "${b.rest}s, its own" else "${b.rest}s, the workout's",
+            { onChange(b.copy(rest = (b.rest - 5).coerceAtLeast(0), ownRest = true)) }) { onChange(b.copy(rest = (b.rest + 5).coerceAtMost(300), ownRest = true)) }
+        if (b.ownRest) Pill("Use workout's ${workout}s", false, Modifier.padding(start = 68.dp)) { onChange(b.copy(rest = workout, ownRest = false)) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Pill("↑", false, label = "Move up") { if (index > 0) onMove(-1) }
             Pill("↓", false, label = "Move down") { if (index < size - 1) onMove(1) }
